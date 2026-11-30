@@ -4,6 +4,7 @@ import {
   type ProfileFilters, type ProfileMeta,
 } from "../../../entities/profile";
 import { tagsOf, useTags } from "../../../entities/tag";
+import { visibleProxyName } from "../../../entities/proxy";
 import { fmtCountry } from "../../../shared/lib/format";
 import { CountryFlag } from "../../../shared/ui/CountryFlag";
 import { TagChip } from "../../../shared/ui/TagChip";
@@ -35,7 +36,7 @@ function useLangT() {
 }
 
 /** A proxy as the Connection field and its chip name it. */
-const proxyName = (p: { name: string; host: string; port: number }) => p.name || `${p.host}:${p.port}`;
+const proxyName = (p: { name: string; host: string; port: number }) => visibleProxyName(p.name) || `${p.host}:${p.port}`;
 
 /// The Filters menu's fields for Profiles (O8). Each value counts the
 /// profiles it would list with the other filters, the Folder and the search

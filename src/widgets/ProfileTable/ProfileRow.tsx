@@ -17,7 +17,7 @@ import {
   isProtected, may, profileFocusWindow,
   profileStatus, useFolderLook, useProfile, useProfileUi, useSaving, PROFILE_EDITABLE, type ProfileColumnId, type ProfileMeta,
 } from "../../entities/profile";
-import type { ProxyEntry } from "../../entities/proxy";
+import { visibleProxyName, type ProxyEntry } from "../../entities/proxy";
 import { FolderCellMenu, InlineText, ProfileRowActions, ProxyCellPopover } from "../../features/manage-profiles";
 import { openProfileForm } from "../../features/profile-form";
 import { useProfileTags } from "../../entities/tag";
@@ -89,7 +89,8 @@ export const ProfileRow = memo(function ProfileRow({ profile, proxy, top, column
   // or, on a team's row, that this member may not see it (it comes with the session).
   const hidden = !!p.proxy_id && !proxy && p.origin === "team";
   const missing = !!p.proxy_id && !proxy && !hidden;
-  const proxyNamed = !!proxy?.name && proxy.name !== `${proxy.host}:${proxy.port}`;
+  const proxyShown = proxy ? visibleProxyName(proxy.name) : "";
+  const proxyNamed = !!proxy && proxyShown !== "" && proxyShown !== `${proxy.host}:${proxy.port}`;
   const saving = useSaving((s) => s.ids.has(p.id));
   const status = profileStatus(p, { starting: isStarting, cancelled, stopping, runningSince, failedAt, saving, now, lang, proxyMissing: missing });
 
@@ -444,7 +445,7 @@ export const ProfileRow = memo(function ProfileRow({ profile, proxy, top, column
                     delay={700}
                     content={
                       <>
-                        {proxyNamed && <>{proxy.name}<br /></>}
+                        {proxyNamed && <>{proxyShown}<br /></>}
                         <span className="mono">{proxy.host}:{proxy.port}</span>
                         <br />
                         {proxy.kind.toUpperCase()}
@@ -454,7 +455,7 @@ export const ProfileRow = memo(function ProfileRow({ profile, proxy, top, column
                     <span className="flex min-w-0 items-center gap-1.5">
                       <ProxyFlag cc={proxy.country} />
                       {proxyNamed ? (
-                        <span data-proxy-name className="truncate text-secondary text-text-sub-600">{proxy.name}</span>
+                        <span data-proxy-name className="truncate text-secondary text-text-sub-600">{proxyShown}</span>
                       ) : (
                         <span data-proxy-address className="flex min-w-0 text-mono text-text-sub-600">
                           <span className="truncate">{proxy.host}</span>

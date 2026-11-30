@@ -23,6 +23,7 @@ import { TEAM_REFUSALS } from "../../shared/api/teamRefusals";
 import type { ProxyEntry, ProxySubscription, ProxyTestSnapshot, SubscriptionSyncResult, SubscriptionUpdatePatch } from "../../entities/proxy/model/types";
 import { sameProxy } from "../../entities/proxy/lib/identity";
 import { parseVlessUri } from "../../entities/proxy/lib/vless";
+import { parseHysteria2Uri } from "../../entities/proxy/lib/hysteria2";
 import type { FingerprintEntry } from "../../entities/fingerprint/model/types";
 import type { Project, RunState, ModuleInfo } from "../../entities/automation/model/types";
 import type { ProfileTemplate } from "../../entities/template/model/types";
@@ -135,7 +136,7 @@ function cloneProfile(src: StoredProfile, name: string): StoredProfile {
 
 function testSnapshot(entry: ProxyEntry, previous?: ProxyTestSnapshot): ProxyTestSnapshot {
   const dead = !entry.host || entry.name.toLowerCase().includes("expired");
-  const isShard = entry.kind === "vless" || (entry.kind === "socks5" && /proxyshard|shardx\./.test(entry.host));
+  const isShard = entry.kind === "vless" || entry.kind === "hysteria2" || (entry.kind === "socks5" && /proxyshard|shardx\./.test(entry.host));
   const base = 30 + Math.round(Math.random() * 120);
   return {
     // The backend stamps "@<unix seconds>", as it does everywhere.
@@ -164,12 +165,12 @@ function maybeDecodeSubscription(raw: string): string {
   const std = trimmed.replace(/-/g, "+").replace(/_/g, "/");
   try {
     const decoded = atob(std);
-    if (/^(?:vless|socks5|https?):\/\//im.test(decoded)) return decoded;
+    if (/^(?:vless|hysteria2|hy2|socks5|https?):\/\//im.test(decoded)) return decoded;
   } catch { /* not base64 subscription */ }
   return raw;
 }
 
-/** `vless://...`, `host:port`, `host:port:user:pass`, `user:pass@host:port`, `socks5://user:pass@host:port`. */
+/** `vless://...`, `hysteria2://...`, `hy2://...`, `host:port`, `host:port:user:pass`, `user:pass@host:port`, `socks5://user:pass@host:port`. */
 function parseProxyLines(text: string, kind: ProxyEntry["kind"]): ProxyEntry[] {
   const out: ProxyEntry[] = [];
   for (const raw of maybeDecodeSubscription(text).split(/\r?\n/)) {
@@ -183,6 +184,25 @@ function parseProxyLines(text: string, kind: ProxyEntry["kind"]): ProxyEntry[] {
           : null;
     if (vlessInput) {
       const parsed = parseVlessUri(vlessInput);
+      if (parsed) {
+        out.push({
+          ...parsed,
+          id: `px-${newId().slice(0, 6)}`,
+          name: parsed.name || `${parsed.host}:${parsed.port}`,
+        });
+      }
+      continue;
+    }
+    // `user:pass@host:port` is valid Hysteria2 auth. The generic splitter below
+    // breaks it (port ranges, queries, IPv6), so parse it as a share link.
+    const hy2Input =
+      /^(?:hysteria2|hy2):\/\//i.test(line)
+        ? line
+        : kind === "hysteria2" && !line.includes("://") && line.includes("@")
+          ? `hysteria2://${line}`
+          : null;
+    if (hy2Input) {
+      const parsed = parseHysteria2Uri(hy2Input);
       if (parsed) {
         out.push({
           ...parsed,
@@ -1301,6 +1321,17 @@ export const handlers: Record<string, Handler> = {
     return { installed: true, path: "/mock/xray", version: "Xray 26.11.9 (mock)" };
   },
   vless_ensure: () => ({ installed: true, path: "/mock/xray", version: "Xray 26.11.9 (mock)" }),
+  hysteria2_status: (args) => {
+    const custom = typeof args?.path === "string" ? args.path.trim() : "";
+    if (custom) {
+      const ok = custom.endsWith("hysteria") || custom.endsWith("hysteria.exe") || custom.startsWith("/mock/");
+      return ok
+        ? { installed: true, path: custom, version: "v2.14.0 (mock)" }
+        : { installed: false, path: custom, version: null };
+    }
+    return { installed: true, path: "/mock/hysteria", version: "v2.14.0 (mock)" };
+  },
+  hysteria2_ensure: () => ({ installed: true, path: "/mock/hysteria", version: "v2.14.0 (mock)" }),
 
   proxy_subscription_list: (_a, { state }) => (teamInUse(state) ? [] : state.subscriptions ?? []),
   proxy_subscription_add: async ({ url, name, autoUpdate, updateIntervalHours }, ctx): Promise<SubscriptionSyncResult> => {

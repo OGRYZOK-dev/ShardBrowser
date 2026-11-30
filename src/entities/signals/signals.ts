@@ -1,6 +1,7 @@
 import type { ProfileMeta } from "../profile/model/types";
 import type { ProxyEntry, ProxyTestSnapshot } from "../proxy/model/types";
 import { planTierOf, type PlanUsage } from "../proxyshard/lib/planTier";
+import { proxyLabel } from "../proxy/lib/labels";
 import { proxyStatus } from "../proxy/lib/status";
 import { localeCountry, zoneCountry } from "../../shared/lib/geo";
 import { stampMs } from "../../shared/lib/utils";
@@ -84,7 +85,7 @@ export const LOW_SHARE = 0.15;
 /** Ends soon: within this long. */
 export const ENDS_SOON_MS = 3 * DAY;
 const nameOf = (p: Named): Named => ({ id: p.id, name: p.name });
-const proxyName = (x: ProxyEntry) => x.name || `${x.host}:${x.port}`;
+const proxyName = (x: ProxyEntry) => proxyLabel(x);
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
 /** The country a proxy's last good test saw; null when it never passed one. */

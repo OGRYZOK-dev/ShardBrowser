@@ -26,6 +26,7 @@ mod space;
 mod ext_updates;
 mod launcher_update;
 pub mod vless;
+pub mod hysteria2;
 // A live end-to-end check against a real team server and engine, run by hand (macOS, Linux).
 #[cfg(all(test, unix))]
 mod live_e2e;
@@ -1742,6 +1743,7 @@ async fn proxy_bulk_import(text: String, kind: String, epoch: Option<u64>) -> Re
         "http" => space::proxy::ProxyKind::Http,
         "https" => space::proxy::ProxyKind::Https,
         "vless" => space::proxy::ProxyKind::Vless,
+        "hysteria2" => space::proxy::ProxyKind::Hysteria2,
         _ => space::proxy::ProxyKind::Socks5,
     };
     let parsed = space::proxy::parse_bulk(&text, default_kind);
@@ -1755,6 +1757,7 @@ fn proxy_bulk_parse(text: String, kind: String) -> Vec<space::proxy::ProxyEntry>
         "http" => space::proxy::ProxyKind::Http,
         "https" => space::proxy::ProxyKind::Https,
         "vless" => space::proxy::ProxyKind::Vless,
+        "hysteria2" => space::proxy::ProxyKind::Hysteria2,
         _ => space::proxy::ProxyKind::Socks5,
     };
     space::proxy::parse_bulk(&text, default_kind)
@@ -1771,6 +1774,21 @@ async fn vless_status(path: Option<String>) -> Result<vless::VlessStatus, String
 async fn vless_ensure() -> Result<vless::VlessStatus, String> {
     vless::ensure_xray_binary().await.map_err(|e| e.to_string())?;
     vless_status(None).await
+}
+
+#[tauri::command]
+async fn hysteria2_status(path: Option<String>) -> Result<hysteria2::Hysteria2Status, String> {
+    tauri::async_runtime::spawn_blocking(move || hysteria2::status_for(path.as_deref()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn hysteria2_ensure() -> Result<hysteria2::Hysteria2Status, String> {
+    hysteria2::ensure_hysteria_binary()
+        .await
+        .map_err(|e| e.to_string())?;
+    hysteria2_status(None).await
 }
 
 #[tauri::command]
@@ -2974,6 +2992,8 @@ pub fn run() {
             proxy_bulk_save,
             vless_status,
             vless_ensure,
+            hysteria2_status,
+            hysteria2_ensure,
             proxy_subscription_list,
             proxy_subscription_add,
             proxy_subscription_refresh,
@@ -3210,7 +3230,7 @@ pub fn run() {
                     notify_warning(reset::WAIT);
                 } else if (space::open::any_open()
                     || space::profile::any_unsealed()
-                    || process::Tracker::shared().has_vless())
+                    || process::Tracker::shared().has_bridge())
                     && code != Some(tauri::RESTART_EXIT_CODE)
                 {
                     api.prevent_exit();
@@ -3218,30 +3238,33 @@ pub fn run() {
                 }
             } else if let tauri::RunEvent::Exit = event {
                 vless::shutdown_all();
+                hysteria2::shutdown_all();
             }
         });
 }
 
-/// Exit, once the team, synced, protected, and VLESS-bridged profiles open here close.
+/// Exit, once the team, synced, protected, and bridged profiles open here close.
 fn exit_app(app: &tauri::AppHandle, code: i32) {
     use std::sync::atomic::Ordering::SeqCst;
     static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let has_vless = process::Tracker::shared().has_vless();
-    if !space::open::any_open() && !space::profile::any_unsealed() && !has_vless {
+    let has_bridge = process::Tracker::shared().has_bridge();
+    if !space::open::any_open() && !space::profile::any_unsealed() && !has_bridge {
         vless::shutdown_all();
+        hysteria2::shutdown_all();
         app.exit(code);
         return;
     }
     if CLOSING.swap(true, SeqCst) {
         return;
     }
-    notify_warning("Closing VLESS-bridged and synced profiles open here before quitting…");
+    notify_warning("Closing bridged and synced profiles open here before quitting…");
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        process::Tracker::shared().close_vless(space::open::QUIT_WAIT).await;
+        process::Tracker::shared().close_bridged(space::open::QUIT_WAIT).await;
         space::open::close_all(space::open::QUIT_WAIT).await;
         space::profile::close_unsealed(space::open::QUIT_WAIT).await;
         vless::shutdown_all();
+        hysteria2::shutdown_all();
         CLOSING.store(false, SeqCst);
         app.exit(code);
     });

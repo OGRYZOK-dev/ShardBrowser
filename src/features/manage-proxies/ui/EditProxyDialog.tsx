@@ -11,19 +11,27 @@ import { NumField } from "../../../shared/ui/NumField";
 import { SelectField } from "../../../shared/ui/SelectField";
 import { useT } from "../../../shared/i18n";
 import {
+  emptyHysteria2Config,
   emptyVlessConfig,
+  hysteria2ValidationError,
   isValidUuid,
+  normalizeHysteria2Config,
   normalizeVlessConfig,
+  parseHysteria2Uri,
   parseVlessUri,
+  proxyLabel,
   proxyRotationGet,
   proxyRotationSet,
+  sameHysteria2Config,
   sameVlessConfig,
   useProxy,
   useRotation,
+  visibleProxyName,
   VLESS_FINGERPRINTS,
   VLESS_FLOWS,
   VLESS_NETWORKS,
   VLESS_SECURITIES,
+  type Hysteria2Config,
   type ProxyEntry,
   type VlessConfig,
 } from "../../../entities/proxy";
@@ -56,6 +64,8 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
   const [shownUuid, setShownUuid] = useState(false);
   const [vlessPaste, setVlessPaste] = useState("");
   const [vlessPasteBad, setVlessPasteBad] = useState(false);
+  const [hy2Paste, setHy2Paste] = useState("");
+  const [hy2PasteBad, setHy2PasteBad] = useState(false);
   // The port field shows text that is not a port (emptied, a letter): the
   // draft keeps the last good one, which is not what the field shows, so
   // Save waits until it is a port again.
@@ -80,7 +90,13 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
     (draft.kind === "vless" || opened.kind === "vless") &&
     !sameVlessConfig(draft.vless, opened.vless)
   );
-  const entryDirty = changed.length > 0 || vlessChanged;
+  const hy2Changed = !!(
+    opened &&
+    draft &&
+    draft.kind === "hysteria2" &&
+    !sameHysteria2Config(opened.hysteria2, draft.hysteria2)
+  );
+  const entryDirty = changed.length > 0 || vlessChanged || hy2Changed;
   const dirty = entryDirty || linkChanged;
 
   // Gone before it opened, or while it is open (deleted elsewhere): saving
@@ -89,12 +105,14 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
   const gone = !stored;
   useEffect(() => {
     if (!open || !gone || busy.current) return;
-    const who = { name: opened ? opened.name || `${opened.host}:${opened.port}` : "" };
+    const who = { name: opened ? proxyLabel(opened) : "" };
     toast.err(dirty ? t("editProxy.gone", who) : t("editProxy.goneClean", who));
     onClose();
   }, [open, gone, dirty, opened, onClose, t]);
 
   const vless = normalizeVlessConfig(draft?.vless);
+  const hy2 = draft?.hysteria2 ?? emptyHysteria2Config();
+  const hy2Error = draft?.kind === "hysteria2" ? hysteria2ValidationError(draft.hysteria2) : null;
   const hostOk = !!draft?.host.trim();
   const uuidEmpty = draft?.kind === "vless" && !draft.username.trim();
   const uuidFormatOk = draft?.kind !== "vless" || isValidUuid(draft.username);
@@ -111,10 +129,11 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
       return false;
     }
   })();
-  const vlessPasteOk = !vlessPasteBad && (!vlessPaste.trim() || !!parseVlessUri(vlessPaste.trim()));
+  const vlessPasteOk = draft?.kind !== "vless" || (!vlessPasteBad && (!vlessPaste.trim() || !!parseVlessUri(vlessPaste.trim())));
+  const hy2PasteOk = draft?.kind !== "hysteria2" || (!hy2PasteBad && (!hy2Paste.trim() || !!parseHysteria2Uri(hy2Paste.trim())));
   const saving = status === "saving";
-  const canSave = !!draft && hostOk && uuidOk && realityOk && !httpRemoved && insecurePinOk && extraOk && vlessPasteOk && !portBad && linkOk && dirty && !saving;
-  const name = opened ? opened.name || `${opened.host}:${opened.port}` : "";
+  const canSave = !!draft && hostOk && uuidOk && realityOk && !httpRemoved && insecurePinOk && extraOk && vlessPasteOk && !hy2Error && hy2PasteOk && !portBad && linkOk && dirty && !saving;
+  const name = opened ? proxyLabel(opened) : "";
 
   const patch = (changes: Partial<ProxyEntry>) => {
     setDraft((d) => d && { ...d, ...changes });
@@ -123,6 +142,10 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
 
   const patchVless = (changes: Partial<VlessConfig>) => {
     setDraft((d) => d && { ...d, vless: { ...(d.vless ?? emptyVlessConfig()), ...changes } });
+    if (status === "error") setStatus("idle");
+  };
+  const patchHy2 = (changes: Partial<Hysteria2Config>) => {
+    setDraft((d) => d && { ...d, hysteria2: { ...(d.hysteria2 ?? emptyHysteria2Config()), ...changes } });
     if (status === "error") setStatus("idle");
   };
   const optList = (
@@ -160,11 +183,40 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
     }
   };
 
+  const applyHy2Uri = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setHy2PasteBad(false);
+      return;
+    }
+    const parsed = parseHysteria2Uri(trimmed);
+    if (parsed && draft) {
+      const prevDefaultName = `${draft.host}:${draft.port}`;
+      const keepName = !!draft.name.trim() && draft.name.trim() !== prevDefaultName;
+      const incoming = parsed.hysteria2 ?? emptyHysteria2Config();
+      const nonEmptyIncoming = Object.fromEntries(
+        Object.entries(incoming).filter(([, val]) => val !== "" && val !== false && val !== undefined),
+      ) as Partial<Hysteria2Config>;
+      patch({
+        host: parsed.host,
+        port: parsed.port,
+        username: parsed.username,
+        password: parsed.password,
+        name: keepName ? draft.name : parsed.name || draft.name,
+        hysteria2: normalizeHysteria2Config({ ...(draft.hysteria2 ?? emptyHysteria2Config()), ...nonEmptyIncoming }),
+      });
+      setHy2Paste("");
+      setHy2PasteBad(false);
+    } else {
+      setHy2PasteBad(true);
+    }
+  };
+
   /** Saves what was changed over the proxy as it is now, so a change made
    *  elsewhere meanwhile (a test filling in the country) survives. True when written. */
   const save = async (): Promise<boolean> => {
     if (!opened || !draft || busy.current) return false;
-    if (!hostOk || !uuidOk || !realityOk || httpRemoved || !insecurePinOk || !extraOk || !vlessPasteOk || portBad || !linkOk) {
+    if (!hostOk || !uuidOk || !realityOk || httpRemoved || !insecurePinOk || !extraOk || !vlessPasteOk || !!hy2Error || !hy2PasteOk || portBad || !linkOk) {
       setTried(true);
       return false;
     }
@@ -174,13 +226,25 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
     busy.current = true;
     setStatus("saving");
     const merged = { ...base, ...Object.fromEntries(changed.map((k) => [k, draft[k]])) } as ProxyEntry;
-    if (merged.kind === "vless") {
-      if (vlessChanged || base.kind !== "vless") {
-        merged.vless = { ...(base.vless ?? {}), ...normalizeVlessConfig(draft.vless) };
+    if (merged.kind === "hysteria2") {
+      if (hy2Changed || base.kind !== "hysteria2") {
+        merged.hysteria2 = normalizeHysteria2Config(draft.hysteria2);
       }
-      merged.password = "";
-    } else {
+      if (merged.username.trim() && !merged.password) {
+        merged.password = merged.username.trim();
+        merged.username = "";
+      }
       delete merged.vless;
+    } else {
+      delete merged.hysteria2;
+      if (merged.kind === "vless") {
+        if (vlessChanged || base.kind !== "vless") {
+          merged.vless = { ...(base.vless ?? {}), ...normalizeVlessConfig(draft.vless) };
+        }
+        merged.password = "";
+      } else {
+        delete merged.vless;
+      }
     }
     // A pasted value often carries a stray space, and the proxy then fails
     // for no visible reason (WIG-03). The password stays as typed.
@@ -192,7 +256,7 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
     }
     busy.current = false;
     if (!ok) { setStatus("error"); return false; }
-    toast.saved(t("editProxy.saved", { name: entry.name || `${entry.host}:${entry.port}` }));
+    toast.saved(t("editProxy.saved", { name: proxyLabel(entry) }));
     onClose();
     return true;
   };
@@ -230,6 +294,11 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
     : !insecurePinOk ? t("editProxy.vlessPinRequiredForInsecure")
     : !extraOk ? t("editProxy.vlessExtraInvalid")
     : !vlessPasteOk ? t("editProxy.vlessPasteBad")
+    : hy2Error === "obfs" ? t("proxyEditor.hy2ObfsUnsupported")
+    : hy2Error === "obfs_password" ? t("proxyEditor.hy2ObfsPasswordRequired")
+    : hy2Error === "mport" ? t("proxyEditor.hy2MportInvalid")
+    : hy2Error === "hop_interval" ? t("proxyEditor.hy2HopIntervalMin")
+    : !hy2PasteOk ? t("proxyEditor.hy2PasteInvalid")
     : portBad ? t("numField.invalidRange", { min: 1, max: 65535 })
     : !dirty ? t("editProxy.noChanges")
     : null;
@@ -255,19 +324,33 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
             inputSize="xsmall"
             wrapperClassName="gap-[6px]"
             placeholder={`${draft.host}:${draft.port}`}
-            value={draft.name}
+            value={visibleProxyName(draft.name)}
             onChange={(e) => patch({ name: e.target.value })}
           />
           <div className="grid grid-cols-2 gap-stack-md">
             <SelectField
               label={t("proxyEditor.typeLabel")}
               value={draft.kind}
-              onChange={(kind) => patch(kind === "vless" ? { kind, vless: draft.vless ?? emptyVlessConfig() } : { kind })}
+              onChange={(kind) => {
+                const authDiffers = (draft.kind === "vless") !== (kind === "vless");
+                const authReset = authDiffers ? { username: "", password: "" } : {};
+                if (kind === "vless") patch({ kind, ...authReset, vless: draft.vless ?? emptyVlessConfig() });
+                else if (kind === "hysteria2") {
+                  // 1080 is the SOCKS default. A blank host switching here starts on 443.
+                  patch({
+                    kind,
+                    ...authReset,
+                    port: draft.port === 1080 && !draft.host.trim() ? 443 : draft.port,
+                    hysteria2: draft.hysteria2 ?? emptyHysteria2Config(),
+                  });
+                } else patch({ kind, ...authReset });
+              }}
               options={[
                 { value: "socks5" as const, label: "SOCKS5" },
                 { value: "http" as const, label: "HTTP" },
                 { value: "https" as const, label: "HTTPS" },
                 { value: "vless" as const, label: "VLESS" },
+                { value: "hysteria2" as const, label: "HYSTERIA2" },
               ]}
             />
             <Field label={t("proxyEditor.countryLabel")} value={draft.country} onChange={(country) => patch({ country })} />
@@ -297,6 +380,33 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
                 }
               }}
               onBlur={() => { if (vlessPaste.trim()) applyVlessUri(vlessPaste); }}
+            />
+          )}
+          {draft.kind === "hysteria2" && (
+            <Input
+              label={t("proxyEditor.hy2PasteLabel")}
+              inputSize="xsmall"
+              wrapperClassName="gap-[6px]"
+              className="mono"
+              placeholder={t("proxyEditor.hy2PastePlaceholder")}
+              value={hy2Paste}
+              error={hy2PasteBad ? t("proxyEditor.hy2PasteInvalid") : undefined}
+              onChange={(e) => { setHy2Paste(e.target.value); setHy2PasteBad(false); }}
+              onPaste={(e) => {
+                const pasted = e.clipboardData.getData("text");
+                if (pasted.trim()) {
+                  e.preventDefault();
+                  setHy2Paste(pasted);
+                  applyHy2Uri(pasted);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && hy2Paste.trim()) {
+                  e.preventDefault();
+                  applyHy2Uri(hy2Paste);
+                }
+              }}
+              onBlur={() => { if (hy2Paste.trim()) applyHy2Uri(hy2Paste); }}
             />
           )}
           <div className="grid grid-cols-[1fr_96px] gap-stack-md">
@@ -456,6 +566,100 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
                 </div>
               )}
               <Field label={t("proxyEditor.vlessEncryption")} mono placeholder="none" value={vless.encryption ?? "none"} onChange={(encryption) => patchVless({ encryption })} />
+            </>
+          ) : draft.kind === "hysteria2" ? (
+            <>
+              <div className="grid grid-cols-2 gap-stack-md">
+                <Field label={t("proxyEditor.hy2AuthUser")} value={draft.username} onChange={(username) => patch({ username })} />
+                <Input
+                  label={t("proxyEditor.hy2AuthPass")}
+                  inputSize="xsmall"
+                  wrapperClassName="gap-[6px]"
+                  className="[&:has(button:focus)]:outline-hidden"
+                  secret
+                  type={shownPassword ? "text" : "password"}
+                  value={draft.password}
+                  onChange={(e) => patch({ password: e.target.value })}
+                  rightIcon={
+                    <IconButton
+                      size="3xsmall"
+                      className="focus-ring-inset"
+                      label={t("proxyPeek.showPassword")}
+                      aria-pressed={shownPassword}
+                      icon={shownPassword ? <EyeOffIcon className="size-3.5" /> : <EyeIcon className="size-3.5" />}
+                      onClick={() => setShownPassword((v) => !v)}
+                    />
+                  }
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-stack-md">
+                <Field label={t("proxyEditor.hy2Sni")} mono value={hy2.sni ?? ""} onChange={(sni) => patchHy2({ sni })} />
+                <Field label={t("proxyEditor.hy2CertSha256")} mono value={hy2.pin_sha256 ?? ""} onChange={(pin_sha256) => patchHy2({ pin_sha256 })} />
+              </div>
+              <Switch
+                label={t("proxyEditor.hy2Insecure")}
+                checked={!!hy2.insecure}
+                onChange={(insecure) => patchHy2({ insecure })}
+              />
+              <div className="grid grid-cols-2 gap-stack-md">
+                {(() => {
+                  const rawObfs = (hy2.obfs ?? "").trim().toLowerCase();
+                  const obfsVal = rawObfs === "none" ? "" : rawObfs;
+                  const extraOpt = obfsVal && obfsVal !== "salamander" ? [{ value: obfsVal, label: obfsVal }] : [];
+                  return (
+                    <div className="flex flex-col">
+                      <SelectField
+                        label={t("proxyEditor.hy2Obfs")}
+                        value={obfsVal}
+                        onChange={(obfs) => patchHy2({ obfs })}
+                        options={[
+                          { value: "", label: t("proxyEditor.hy2ObfsNone") },
+                          { value: "salamander", label: "Salamander" },
+                          ...extraOpt,
+                        ]}
+                      />
+                      {hy2Error === "obfs" && (
+                        <p role="alert" className="m-0 mt-1 text-secondary text-error-text">{t("proxyEditor.hy2ObfsUnsupported")}</p>
+                      )}
+                    </div>
+                  );
+                })()}
+                {(hy2.obfs ?? "").trim().toLowerCase() === "salamander" && (
+                  <Field
+                    label={t("proxyEditor.hy2ObfsPassword")}
+                    mono
+                    secret
+                    error={hy2Error === "obfs_password" ? t("proxyEditor.hy2ObfsPasswordRequired") : undefined}
+                    value={hy2.obfs_password ?? ""}
+                    onChange={(obfs_password) => patchHy2({ obfs_password })}
+                  />
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-stack-md">
+                <Field
+                  label={t("proxyEditor.hy2Mport")}
+                  mono
+                  error={hy2Error === "mport" ? t("proxyEditor.hy2MportInvalid") : undefined}
+                  value={hy2.mport ?? ""}
+                  onChange={(mport) => patchHy2({ mport })}
+                />
+                <Field
+                  label={t("proxyEditor.hy2HopInterval")}
+                  mono
+                  error={hy2Error === "hop_interval" ? t("proxyEditor.hy2HopIntervalMin") : undefined}
+                  value={hy2.hop_interval ?? ""}
+                  onChange={(hop_interval) => patchHy2({ hop_interval })}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-stack-md">
+                <Field label={t("proxyEditor.hy2Up")} mono value={hy2.up ?? ""} onChange={(up) => patchHy2({ up })} />
+                <Field label={t("proxyEditor.hy2Down")} mono value={hy2.down ?? ""} onChange={(down) => patchHy2({ down })} />
+              </div>
+              <Switch
+                label={t("proxyEditor.hy2FastOpen")}
+                checked={!!hy2.fast_open}
+                onChange={(fast_open) => patchHy2({ fast_open })}
+              />
             </>
           ) : (
             <div className="grid grid-cols-2 gap-stack-md">

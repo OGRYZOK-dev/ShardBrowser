@@ -684,8 +684,9 @@ pub mod proxy {
 
     pub use local::{
         can_send_udp_directly, country_to_locale, country_to_timezone, geo_check, geo_check_via,
-        parse_bulk, parse_single, probe, probe_udp, resolve_transport, rotation_get, rotation_ids,
-        rotation_set, ChangeIp, GeoInfo, ProxyEntry, ProxyKind, TestSnapshot, VlessConfig,
+        parse_bulk, parse_hy2_port_spec, parse_single, probe, probe_udp, resolve_transport, rotation_get, rotation_ids,
+        rotation_set, BridgeLease, ChangeIp, GeoInfo, Hysteria2Config, ProxyEntry, ProxyKind,
+        TestSnapshot, VlessConfig,
     };
 
     /// Opens `id`'s change-IP link and reads the new exit (#162); the proxy's

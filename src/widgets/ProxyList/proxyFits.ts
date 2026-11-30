@@ -1,6 +1,6 @@
 import type { ColumnFits, Measure } from "../../shared/lib/tableColumns";
 import { t } from "../../shared/i18n";
-import { proxyStatus, type ProxyColumnId, type ProxyEntry, type ProxyTestSnapshot } from "../../entities/proxy";
+import { proxyLabel, proxyStatus, type ProxyColumnId, type ProxyEntry, type ProxyTestSnapshot } from "../../entities/proxy";
 
 // The px ProxyListRow's cells draw beside their text. Keep in step with it.
 /** A country flag (17 px tall, 4:3) and the gap after it (`gap-1.5`). */
@@ -39,7 +39,7 @@ export function proxyFits({ snapshotOf, countOf }: {
     return TEST_PILL + edge() + m(tabular(word), "medium");
   };
   const fits: ColumnFits<ProxyColumnId, ProxyEntry> = {
-    name: (p, m) => m(p.name || `${p.host}:${p.port}`, "ui"),
+    name: (p, m) => m(proxyLabel(p), "ui"),
     type: (p, m) => PROTOCOL_PILL + edge() + m(p.kind.toUpperCase(), "medium"),
     address: (p, m) => m(`${p.host}:${p.port}`, "mono"),
     country: (p, m) => {

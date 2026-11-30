@@ -132,7 +132,7 @@
   display: grid;
   align-items: center;
   gap: 10px;
-  grid-template-columns: 20px 72px minmax(0, 1fr) auto 32px;
+  grid-template-columns: 20px 84px minmax(0, 1fr) auto 32px;
 }
 
 /* ===== A list wider than its card (owner decision 2026-09-26) ===== */

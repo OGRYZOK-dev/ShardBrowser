@@ -11,6 +11,7 @@ import { ProtocolPill } from "../../../shared/ui/ProtocolPill";
 import { TagChip } from "../../../shared/ui/TagChip";
 import { useT } from "../../../shared/i18n";
 import { isProtected, openElsewhere, proxyHidden, proxyMissing, useFolderLook, useProfile, type ProfileForm, type ProfileMeta, type ProfileRight } from "../../../entities/profile";
+import { proxyLabel } from "../../../entities/proxy";
 import { rightName } from "../../../entities/space";
 import { useExtensions } from "../../../entities/extension";
 import { useProfileTags } from "../../../entities/tag";
@@ -139,7 +140,7 @@ function ProxyDetail({ profile }: { profile: ProfileMeta }) {
           ) : proxy ? (
             <>
               {proxy.country && <CountryFlag cc={proxy.country} height={14} />}
-              <span className="min-w-0 truncate">{proxy.name || `${proxy.host}:${proxy.port}`}</span>
+              <span className="min-w-0 truncate">{proxyLabel(proxy)}</span>
               <ProtocolPill kind={proxy.kind} />
             </>
           ) : (

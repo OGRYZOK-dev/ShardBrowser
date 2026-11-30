@@ -9,7 +9,7 @@ import { PropertyButton, PropertyRow } from "../../../../shared/ui/peek";
 import { useT } from "../../../../shared/i18n";
 import { proxyMissing, useProfile } from "../../../../entities/profile";
 import { bindRefusal, teamRefusal, useInTeam, useRightsChange } from "../../../../entities/space";
-import { duplicateLabels, proxyAddressHint, proxyBulkParse, proxyLabel, vlessSummaryTags, type ProxyEntry } from "../../../../entities/proxy";
+import { duplicateLabels, hysteria2SummaryTags, proxyAddressHint, proxyBulkParse, proxyLabel, vlessSummaryTags, type ProxyEntry } from "../../../../entities/proxy";
 
 /** The choice that stands for the form's proxy still to be added. */
 const NEW = "new:";
@@ -99,7 +99,7 @@ export function ProxyRow({ value, onChange, newLine = "", onNewLine }: {
             {newLine ? (
               <>
                 {pending?.country && <CountryFlag cc={pending.country} height={14} />}
-                <span className="min-w-0 truncate">{pending ? pending.name || `${pending.host}:${pending.port}` : newLine.split(":")[0]}</span>
+                <span className="min-w-0 truncate">{pending ? proxyLabel(pending) : newLine.split(":")[0]}</span>
                 {pending && <ProtocolPill kind={pending.kind} />}
                 <Badge size="small" color="primary" className="shrink-0">{t("profileForm.newProxy")}</Badge>
               </>
@@ -113,7 +113,7 @@ export function ProxyRow({ value, onChange, newLine = "", onNewLine }: {
             ) : proxy ? (
               <>
                 {proxy.country && <CountryFlag cc={proxy.country} height={14} />}
-                <span className="min-w-0 truncate">{proxy.name || `${proxy.host}:${proxy.port}`}</span>
+                <span className="min-w-0 truncate">{proxyLabel(proxy)}</span>
                 <ProtocolPill kind={proxy.kind} />
               </>
             ) : (
@@ -203,7 +203,9 @@ function NewLinePanel({ initial, onCancel, onAdd }: { initial: string; onCancel:
             <ProxyAddress kind={parsed.kind} host={parsed.host} port={parsed.port} country={parsed.country} />
             {parsed.kind === "vless"
               ? `, ${vlessSummaryTags(parsed.vless, { plain: t("proxyEditor.vlessPlain") }).join(" / ")}`
-              : parsed.username && `, ${parsed.username}`}
+              : parsed.kind === "hysteria2"
+                ? `, ${hysteria2SummaryTags(parsed).join(" / ")}`
+                : parsed.username && `, ${parsed.username}`}
           </span>
         ) : (
           <span className="text-text-soft-400">{line.trim() ? t("proxySelect.parseFailed") : t("proxySelect.pasteHint")}</span>

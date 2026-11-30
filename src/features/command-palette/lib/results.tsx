@@ -15,7 +15,7 @@ import {
   leaveList, profileStatus, searchTextOf, useAllViews, useFolders, useOverviewFolds, useProfile, useProfileUi, useSaving, useViewCounts, viewFolds, viewName,
 } from "../../../entities/profile";
 import { tagsOf, useTags } from "../../../entities/tag";
-import { useProxy } from "../../../entities/proxy";
+import { proxyLabel, useProxy } from "../../../entities/proxy";
 import { useAutomation } from "../../../entities/automation";
 import { useTrash } from "../../../entities/trash";
 import { ariaOf, capOf, command, commandsFor, profileContext, proxyContext, reasonOf, runCommand, trashSelection } from "../../commands";
@@ -182,7 +182,7 @@ export function usePaletteItems(): { items: PaletteItem[]; contextTitle: string 
     const one = subject.ids.length === 1 ? subject.ids[0] : null;
     const contextTitle = subject.ids.length > 1 ? t("bulkActionsBar.selectedCount", { n: subject.ids.length })
       : one && listArea === "profiles" ? profiles.find((p) => p.id === one)?.name ?? null
-      : one && listArea === "proxies" ? (() => { const x = proxyList.find((p) => p.id === one); return x ? x.name || `${x.host}:${x.port}` : null; })()
+      : one && listArea === "proxies" ? (() => { const x = proxyList.find((p) => p.id === one); return x ? proxyLabel(x) : null; })()
       : one && listArea === "trash" ? trashItems?.find((e) => e.id === one)?.name ?? null
       : listArea === "trash" ? t("trash.title")
       : null;
@@ -275,7 +275,7 @@ export function usePaletteItems(): { items: PaletteItem[]; contextTitle: string 
     const proxyItems: PaletteItem[] = proxies.map((x) => ({
       id: `proxy:${x.id}`,
       group: "proxies",
-      label: x.name || `${x.host}:${x.port}`,
+      label: proxyLabel(x),
       area: t("palette.areaProxies"),
       subtitle: x.country || undefined,
       keywords: [x.host, String(x.port), x.kind, x.country, x.notes].filter(Boolean),

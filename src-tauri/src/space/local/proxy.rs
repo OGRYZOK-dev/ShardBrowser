@@ -13,6 +13,7 @@ pub enum ProxyKind {
     Http,
     Https,
     Vless,
+    Hysteria2,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -134,6 +135,109 @@ impl VlessConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct Hysteria2Config {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sni: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub insecure: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pin_sha256: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub obfs: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub obfs_password: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mport: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub up: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub down: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hop_interval: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fast_open: bool,
+}
+
+fn normalize_pin_sha256(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let stripped = trimmed
+        .strip_prefix("sha256:")
+        .or_else(|| trimmed.strip_prefix("SHA256:"))
+        .or_else(|| trimmed.strip_prefix("sha256/"))
+        .or_else(|| trimmed.strip_prefix("SHA256/"))
+        .unwrap_or(trimmed)
+        .trim();
+    let hex_only: String = stripped
+        .chars()
+        .filter(|c| !matches!(c, ':' | '-' | ' '))
+        .collect();
+    if !hex_only.is_empty() && hex_only.bytes().all(|b| b.is_ascii_hexdigit()) {
+        hex_only.to_ascii_lowercase()
+    } else {
+        stripped.to_string()
+    }
+}
+
+impl Hysteria2Config {
+    pub fn normalized(&self) -> Self {
+        let obfs_raw = self.obfs.trim().to_ascii_lowercase();
+        let obfs = if obfs_raw.is_empty() || obfs_raw == "none" {
+            String::new()
+        } else {
+            obfs_raw
+        };
+        let obfs_password = if obfs.is_empty() {
+            String::new()
+        } else {
+            self.obfs_password.trim().to_string()
+        };
+        let hop_raw = self.hop_interval.trim();
+        let hop_interval = if hop_raw.is_empty() {
+            String::new()
+        } else if hop_raw.bytes().all(|b| b.is_ascii_digit()) {
+            format!("{hop_raw}s")
+        } else {
+            hop_raw.to_string()
+        };
+        Self {
+            sni: self.sni.trim().to_string(),
+            insecure: self.insecure,
+            pin_sha256: normalize_pin_sha256(&self.pin_sha256),
+            obfs,
+            obfs_password,
+            mport: self.mport.trim().to_string(),
+            up: crate::hysteria2::normalize_bandwidth_value(&self.up),
+            down: crate::hysteria2::normalize_bandwidth_value(&self.down),
+            hop_interval,
+            fast_open: self.fast_open,
+        }
+    }
+}
+
+/// Active local SOCKS5 tunnel lease holding either an Xray-core (VLESS) or Hysteria2 bridge alive.
+pub enum BridgeLease {
+    Vless(crate::vless::VlessLease),
+    Hysteria2(crate::hysteria2::Hysteria2Lease),
+}
+
+impl BridgeLease {
+    pub fn local_socks5(&self) -> ProxyEntry {
+        match self {
+            BridgeLease::Vless(l) => l.local_socks5(),
+            BridgeLease::Hysteria2(l) => l.local_socks5(),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn proxy_server_arg(&self) -> String {
+        match self {
+            BridgeLease::Vless(l) => l.proxy_server_arg(),
+            BridgeLease::Hysteria2(l) => l.proxy_server_arg(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProxyEntry {
     #[serde(default)]
@@ -155,12 +259,19 @@ pub struct ProxyEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vless: Option<VlessConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hysteria2: Option<Hysteria2Config>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscription_id: Option<String>,
 }
 
 impl ProxyEntry {
+    /// Whether this entry runs through a managed local SOCKS5 bridge (`vless` or `hysteria2`).
+    pub fn is_bridged(&self) -> bool {
+        matches!(self.kind, ProxyKind::Vless | ProxyKind::Hysteria2)
+    }
+
     /// The same proxy as `other`: one kind, host, port, user and password
-    /// (plus normalized VLESS settings when `kind` is `Vless`).
+    /// (plus normalized transport config when bridged).
     /// The password counts: providers that carry a session or routing
     /// parameters in it (a sticky session, a country) serve different exits
     /// from one host, port and user, so those are different proxies. Only an
@@ -174,11 +285,16 @@ impl ProxyEntry {
         if !base {
             return false;
         }
-        if matches!(self.kind, ProxyKind::Vless) {
-            self.vless.clone().unwrap_or_default().normalized()
-                == other.vless.clone().unwrap_or_default().normalized()
-        } else {
-            true
+        match self.kind {
+            ProxyKind::Vless => {
+                self.vless.clone().unwrap_or_default().normalized()
+                    == other.vless.clone().unwrap_or_default().normalized()
+            }
+            ProxyKind::Hysteria2 => {
+                self.hysteria2.clone().unwrap_or_default().normalized()
+                    == other.hysteria2.clone().unwrap_or_default().normalized()
+            }
+            _ => true,
         }
     }
 
@@ -238,6 +354,59 @@ impl ProxyEntry {
         uri
     }
 
+    /// Encode this Hysteria2 proxy into a standard `hysteria2://` share link.
+    pub fn to_hysteria2_uri(&self) -> String {
+        let cfg = self.hysteria2.clone().unwrap_or_default().normalized();
+        let host = if self.host.contains(':') && !self.host.starts_with('[') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        let auth = match (self.username.is_empty(), self.password.is_empty()) {
+            (true, true) => String::new(),
+            (true, false) => format!("{}@", percent_encode_userinfo(&self.password)),
+            (false, true) => format!("{}@", percent_encode_userinfo(&self.username)),
+            (false, false) => format!(
+                "{}:{}@",
+                percent_encode_userinfo(&self.username),
+                percent_encode_userinfo(&self.password)
+            ),
+        };
+        let mut params: Vec<String> = Vec::new();
+        let mut push_kv = |k: &str, v: &str| {
+            if !v.is_empty() {
+                params.push(format!("{k}={}", percent_encode_userinfo(v)));
+            }
+        };
+        push_kv("sni", &cfg.sni);
+        if cfg.insecure {
+            push_kv("insecure", "1");
+        }
+        push_kv("pinSHA256", &cfg.pin_sha256);
+        push_kv("obfs", &cfg.obfs);
+        if cfg.obfs.eq_ignore_ascii_case("salamander") {
+            push_kv("obfs-password", &cfg.obfs_password);
+        }
+        push_kv("mport", &cfg.mport);
+        push_kv("up", &cfg.up);
+        push_kv("down", &cfg.down);
+        push_kv("hopInterval", &cfg.hop_interval);
+        if cfg.fast_open {
+            push_kv("fastOpen", "1");
+        }
+
+        let mut uri = format!("hysteria2://{auth}{host}:{}", self.port);
+        if !params.is_empty() {
+            uri.push('?');
+            uri.push_str(&params.join("&"));
+        }
+        if !self.name.is_empty() && self.name != format!("{}:{}", self.host, self.port) {
+            uri.push('#');
+            uri.push_str(&percent_encode_userinfo(&self.name));
+        }
+        uri
+    }
+
     /// Build `--proxy-server=<scheme>://[user:pass@]host:port` for ShardX.
     pub fn to_proxy_server_arg(&self) -> String {
         let scheme = match self.kind {
@@ -245,6 +414,7 @@ impl ProxyEntry {
             ProxyKind::Http => "http",
             ProxyKind::Https => "https",
             ProxyKind::Vless => return self.to_vless_uri(),
+            ProxyKind::Hysteria2 => return self.to_hysteria2_uri(),
         };
         let host_port = format!("{}:{}", self.host, self.port);
         if self.username.is_empty() && self.password.is_empty() {
@@ -416,7 +586,7 @@ pub(in crate::space) fn upsert_for_binding(mut entry: ProxyEntry, bound_id: Opti
         if let Some(slot) = s.proxies.iter_mut().find(|p| {
             p.id == bound
                 && p.kind == entry.kind
-                && !matches!(entry.kind, ProxyKind::Vless)
+                && !entry.is_bridged()
                 && p.host == entry.host
                 && p.port == entry.port
                 && p.username == entry.username
@@ -584,9 +754,15 @@ where
     Ok(())
 }
 
-pub async fn resolve_transport(entry: &ProxyEntry) -> Result<(ProxyEntry, Option<crate::vless::VlessLease>)> {
+pub async fn resolve_transport(entry: &ProxyEntry) -> Result<(ProxyEntry, Option<BridgeLease>)> {
     if matches!(entry.kind, ProxyKind::Vless) {
-        let lease = crate::vless::acquire(entry).await?;
+        let lease = BridgeLease::Vless(crate::vless::acquire(entry).await?);
+        let mut local = lease.local_socks5();
+        local.id = entry.id.clone();
+        local.country = entry.country.clone();
+        Ok((local, Some(lease)))
+    } else if matches!(entry.kind, ProxyKind::Hysteria2) {
+        let lease = BridgeLease::Hysteria2(crate::hysteria2::acquire(entry).await?);
         let mut local = lease.local_socks5();
         local.id = entry.id.clone();
         local.country = entry.country.clone();
@@ -642,8 +818,8 @@ async fn probe_inner(entry: &ProxyEntry) -> Result<u128> {
         }
         return Ok(started.elapsed().as_millis());
     }
-    if matches!(entry.kind, ProxyKind::Vless) {
-        anyhow::bail!("VLESS proxy must be bridged before probing");
+    if entry.is_bridged() {
+        anyhow::bail!("Bridged proxy must be resolved before probing");
     }
 
     let started = Instant::now();
@@ -726,7 +902,7 @@ async fn probe_inner(entry: &ProxyEntry) -> Result<u128> {
                 anyhow::bail!("CONNECT failed: {first_line}");
             }
         }
-        ProxyKind::Vless => unreachable!("handled above"),
+        ProxyKind::Vless | ProxyKind::Hysteria2 => unreachable!("handled above"),
     }
     Ok(started.elapsed().as_millis())
 }
@@ -766,7 +942,8 @@ fn maybe_decode_vless_subscription(text: &str) -> Option<String> {
         .or_else(|_| URL_SAFE_NO_PAD.decode(&compact))
         .ok()?;
     let decoded = String::from_utf8(bytes).ok()?;
-    if decoded.to_ascii_lowercase().contains("vless://") {
+    let lower = decoded.to_ascii_lowercase();
+    if lower.contains("vless://") || lower.contains("hysteria2://") || lower.contains("hy2://") {
         Some(decoded)
     } else {
         None
@@ -891,6 +1068,180 @@ pub fn parse_vless_uri(raw: &str) -> Option<ProxyEntry> {
         country,
         notes: String::new(),
         vless: Some(cfg.normalized()),
+        hysteria2: None,
+        subscription_id: None,
+    })
+}
+
+pub fn parse_hy2_port_spec(spec: &str) -> Option<(u16, Option<String>)> {
+    let clean = spec.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    if let Ok(port) = clean.parse::<u16>() {
+        return (port != 0).then_some((port, None));
+    }
+    let mut first_port: Option<u16> = None;
+    for part in clean.split(',') {
+        let seg = part.trim();
+        if seg.is_empty() {
+            return None;
+        }
+        if let Some((a_str, b_str)) = seg.split_once('-') {
+            let a: u16 = a_str.trim().parse().ok()?;
+            let b: u16 = b_str.trim().parse().ok()?;
+            if a == 0 || b == 0 || a > b {
+                return None;
+            }
+            if first_port.is_none() {
+                first_port = Some(a);
+            }
+        } else {
+            let p: u16 = seg.parse().ok()?;
+            if p == 0 {
+                return None;
+            }
+            if first_port.is_none() {
+                first_port = Some(p);
+            }
+        }
+    }
+    first_port.map(|p| (p, Some(clean.to_string())))
+}
+
+pub fn parse_hysteria2_uri(raw: &str) -> Option<ProxyEntry> {
+    let trimmed = raw.trim();
+    let body = if trimmed
+        .get(..12)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("hysteria2://"))
+    {
+        &trimmed[12..]
+    } else if trimmed
+        .get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("hy2://"))
+    {
+        &trimmed[6..]
+    } else {
+        return None;
+    };
+
+    let (before_frag, frag) = match body.find('#') {
+        Some(i) => (&body[..i], Some(body[i + 1..].trim())),
+        None => (body, None),
+    };
+    let (authority, query) = match before_frag.find('?') {
+        Some(i) => (&before_frag[..i], Some(&before_frag[i + 1..])),
+        None => (before_frag, None),
+    };
+
+    let (username, password, hostport_raw) = if let Some((auth_raw, hp)) = authority.rsplit_once('@')
+    {
+        if let Some((u, p)) = auth_raw.split_once(':') {
+            (
+                percent_decode_userinfo(u).trim().to_string(),
+                percent_decode_userinfo(p),
+                hp,
+            )
+        } else {
+            (
+                String::new(),
+                percent_decode_userinfo(auth_raw),
+                hp,
+            )
+        }
+    } else {
+        (String::new(), String::new(), authority)
+    };
+
+    let hostport = hostport_raw.trim().trim_end_matches('/');
+    if hostport.is_empty() || hostport.chars().any(char::is_whitespace) {
+        return None;
+    }
+
+    let was_bracketed = hostport.starts_with('[');
+    let (host, port, mport_from_authority) = if let Some(rest) = hostport.strip_prefix('[') {
+        let end = rest.find(']')?;
+        let h = rest[..end].trim();
+        let after = rest[end + 1..].trim();
+        if after.is_empty() {
+            (h, 443u16, None)
+        } else {
+            let p_spec = after.strip_prefix(':')?;
+            let (p, mport) = parse_hy2_port_spec(p_spec)?;
+            (h, p, mport)
+        }
+    } else if let Some((h, p_spec)) = hostport.rsplit_once(':') {
+        let (p, mport) = parse_hy2_port_spec(p_spec)?;
+        (h.trim(), p, mport)
+    } else {
+        (hostport, 443u16, None)
+    };
+
+    if host.is_empty()
+        || port == 0
+        || host.chars().any(char::is_whitespace)
+        || (!was_bracketed && host.contains(':'))
+    {
+        return None;
+    }
+
+    let mut cfg = Hysteria2Config::default();
+    if let Some(m) = mport_from_authority {
+        cfg.mport = m;
+    }
+    if let Some(q) = query {
+        for pair in q.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            let val = percent_decode_userinfo(v).trim().to_string();
+            let is_truthy = val == "1"
+                || val.eq_ignore_ascii_case("true")
+                || val.eq_ignore_ascii_case("yes");
+            match percent_decode_userinfo(k).trim().to_ascii_lowercase().as_str() {
+                "sni" => cfg.sni = val,
+                "insecure" => cfg.insecure = is_truthy,
+                "pinsha256" | "pin_sha256" => cfg.pin_sha256 = val,
+                "obfs" => cfg.obfs = if val.eq_ignore_ascii_case("none") { String::new() } else { val },
+                "obfs-password" | "obfs_password" => cfg.obfs_password = val,
+                "mport" if !val.is_empty() => {
+                    parse_hy2_port_spec(&val)?;
+                    cfg.mport = val;
+                }
+                "up" | "upmbps" => cfg.up = val,
+                "down" | "downmbps" => cfg.down = val,
+                "hopinterval" | "hop-interval" | "hop_interval" => cfg.hop_interval = val,
+                "fastopen" | "fast_open" => cfg.fast_open = is_truthy,
+                _ => {}
+            }
+        }
+    }
+
+    if !cfg.hop_interval.trim().is_empty()
+        && crate::hysteria2::normalize_hop_interval(&cfg.hop_interval).is_err()
+    {
+        return None;
+    }
+
+    let name = frag
+        .map(|f| percent_decode_userinfo(f).trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("{host}:{port}"));
+    let country = extract_flag_country(&name);
+
+    Some(ProxyEntry {
+        id: uuid::Uuid::new_v4().to_string(),
+        name,
+        kind: ProxyKind::Hysteria2,
+        host: host.to_string(),
+        port,
+        username,
+        password,
+        country,
+        notes: String::new(),
+        vless: None,
+        hysteria2: Some(cfg.normalized()),
         subscription_id: None,
     })
 }
@@ -902,11 +1253,25 @@ fn parse_one(line: &str, default_kind: &ProxyKind) -> Option<ProxyEntry> {
     {
         return parse_vless_uri(line);
     }
+    if line
+        .get(..12)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("hysteria2://"))
+        || line
+            .get(..6)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("hy2://"))
+    {
+        return parse_hysteria2_uri(line);
+    }
     if matches!(default_kind, ProxyKind::Vless) && !line.contains("://") {
         return line
             .split_once('@')
             .filter(|(u, _)| !u.is_empty() && !u.contains(':'))
             .and_then(|_| parse_vless_uri(&format!("vless://{line}")));
+    }
+    if matches!(default_kind, ProxyKind::Hysteria2) && !line.contains("://") {
+        return line
+            .rsplit_once('@')
+            .and_then(|_| parse_hysteria2_uri(&format!("hysteria2://{line}")));
     }
     // Optional trailing `# country=US note=foo`.
     let (main, comment) = match line.find('#') {
@@ -984,6 +1349,7 @@ fn parse_one(line: &str, default_kind: &ProxyKind) -> Option<ProxyEntry> {
         country,
         notes,
         vless: None,
+        hysteria2: None,
         subscription_id: None,
     })
 }
@@ -1370,7 +1736,9 @@ pub(in crate::space) fn reqwest_proxy(entry: &ProxyEntry) -> Result<reqwest::Pro
         ProxyKind::Socks5 => "socks5h",
         ProxyKind::Http => "http",
         ProxyKind::Https => "https",
-        ProxyKind::Vless => anyhow::bail!("VLESS proxy must be bridged before HTTP client use"),
+        ProxyKind::Vless | ProxyKind::Hysteria2 => {
+            anyhow::bail!("Bridged proxy must be resolved before HTTP client use")
+        }
     };
     let proxy_url = if entry.username.is_empty() && entry.password.is_empty() {
         format!("{scheme}://{}:{}", entry.host, entry.port)
@@ -1467,7 +1835,7 @@ fn parse_any_geo(text: &str, provider: &str) -> Result<GeoInfo> {
 /// then the others; the error carries what each one said.
 pub async fn geo_check_via(entry: Option<&ProxyEntry>, provider_override: Option<String>) -> Result<GeoInfo> {
     let (effective_owned, _lease) = match entry {
-        Some(e) if matches!(e.kind, ProxyKind::Vless) => {
+        Some(e) if e.is_bridged() => {
             let (local, lease) = resolve_transport(e).await?;
             (Some(local), lease)
         }
@@ -1899,7 +2267,14 @@ pub(in crate::space) async fn measure(entry: &ProxyEntry) -> TestSnapshot {
                 tcp_ms: None,
                 udp_ms: None,
                 udp_error: None,
-                geo_error: Some(format!("VLESS tunnel failed: {e:#}")),
+                geo_error: Some(format!(
+                    "{} tunnel failed: {e:#}",
+                    if matches!(entry.kind, ProxyKind::Hysteria2) {
+                        "Hysteria2"
+                    } else {
+                        "VLESS"
+                    }
+                )),
                 provider: String::new(),
             };
         }
@@ -2323,5 +2698,59 @@ mod tests {
         assert_eq!(parsed[0].name, "Node1");
         assert_eq!(parsed[1].host, "2.2.2.2");
         assert_eq!(parsed[1].name, "Node2");
+    }
+
+    #[test]
+    fn parses_hysteria2_uris_mport_ipv6_and_roundtrips() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+        let link = "hy2://alice%2B1:bob+pw@[2001:db8::1]:20000-30000/?sni=cdn.example.net&insecure=1&pinSHA256=sha256:AA:BB:CC:DD&obfs=salamander&obfs-password=ob+fs%3Dpw&up=50&down=200%20mbps&hopInterval=30&fastOpen=1#%F0%9F%87%B3%F0%9F%87%B1%20Amsterdam%20Hy2";
+        let p = parse_single(link).expect("parses hy2 ipv6 port-hop");
+        assert_eq!(p.kind, ProxyKind::Hysteria2);
+        assert_eq!(p.host, "2001:db8::1");
+        assert_eq!(p.port, 20000);
+        assert_eq!(p.username, "alice+1");
+        assert_eq!(p.password, "bob+pw");
+        assert_eq!(p.country, "NL");
+        assert_eq!(p.name, "🇳🇱 Amsterdam Hy2");
+        let cfg = p.hysteria2.as_ref().expect("hysteria2 cfg");
+        assert_eq!(cfg.sni, "cdn.example.net");
+        assert!(cfg.insecure);
+        assert_eq!(cfg.pin_sha256, "aabbccdd");
+        assert_eq!(cfg.obfs, "salamander");
+        assert_eq!(cfg.obfs_password, "ob+fs=pw");
+        assert_eq!(cfg.mport, "20000-30000");
+        assert_eq!(cfg.up, "50 mbps");
+        assert_eq!(cfg.down, "200 mbps");
+        assert_eq!(cfg.hop_interval, "30s");
+        assert!(cfg.fast_open);
+
+        let rt_uri = p.to_hysteria2_uri();
+        let rt = parse_single(&rt_uri).expect("roundtrips to_hysteria2_uri");
+        assert!(p.same_proxy(&rt));
+
+        let simple = parse_single("hysteria2://secret-token@hy.example.net/?mport=30000-40000#DE%20Edge")
+            .expect("defaults port to 443");
+        assert_eq!(simple.port, 443);
+        assert_eq!(simple.username, "");
+        assert_eq!(simple.password, "secret-token");
+        assert_eq!(simple.hysteria2.as_ref().unwrap().mport, "30000-40000");
+
+        let b64 = STANDARD.encode("hysteria2://pw@1.2.3.4:443#H1
+hy2://pw2@5.6.7.8:8443#H2".as_bytes());
+        let bulk = parse_bulk(&b64, ProxyKind::Socks5);
+        assert_eq!(bulk.len(), 2);
+        assert_eq!(bulk[0].kind, ProxyKind::Hysteria2);
+        assert_eq!(bulk[1].port, 8443);
+
+        // Invalid query mport, short fractional hopInterval, and unbracketed IPv6 are rejected
+        assert!(parse_single("hysteria2://pw@example.com:443/?mport=30000-20000").is_none());
+        assert!(parse_single("hysteria2://pw@example.com:443/?hopInterval=4.9s").is_none());
+        assert!(parse_single("hysteria2://pw@example.com:443/?hopInterval=4999ms").is_none());
+        assert!(parse_single("hy2://pw@2001:db8::1:443/").is_none());
+
+        // Plain host:port without @ is ignored under ProxyKind::Hysteria2
+        assert_eq!(parse_bulk("192.0.2.1:1080
+secret@192.0.2.2:443", ProxyKind::Hysteria2).len(), 1);
     }
 }

@@ -762,9 +762,9 @@ async fn list_fingerprints() -> ApiResult {
 
 #[derive(Deserialize)]
 struct AddProxyReq {
-    /// "vless://uuid@host:port?...", "scheme://user:pass@host:port" or "host:port:user:pass"; wins over fields.
+    /// "vless://uuid@host:port?...", "hysteria2://auth@host:port?...", "scheme://user:pass@host:port" or "host:port:user:pass"; wins over fields.
     proxy: Option<String>,
-    /// socks5 | http | https | vless (default socks5).
+    /// socks5 | http | https | vless | hysteria2 (default socks5).
     kind: Option<String>,
     host: Option<String>,
     port: Option<u16>,
@@ -777,6 +777,8 @@ struct AddProxyReq {
     change_ip_url: Option<String>,
     #[serde(default)]
     vless: Option<crate::space::proxy::VlessConfig>,
+    #[serde(default)]
+    hysteria2: Option<crate::space::proxy::Hysteria2Config>,
 }
 
 /// Add proxy (an identical one already stored is reused); returns summary.
@@ -797,10 +799,11 @@ async fn add_proxy(Extension(t): Extension<Ticket>, Json(body): Json<AddProxyReq
             Some("http") => crate::space::proxy::ProxyKind::Http,
             Some("https") => crate::space::proxy::ProxyKind::Https,
             Some("vless") => crate::space::proxy::ProxyKind::Vless,
+            Some("hysteria2") => crate::space::proxy::ProxyKind::Hysteria2,
             Some(other) => {
                 return Err(err(
                     StatusCode::BAD_REQUEST,
-                    format!("unsupported proxy kind `{other}`; expected socks5, http, https, or vless"),
+                    format!("unsupported proxy kind `{other}`; expected socks5, http, https, vless, or hysteria2"),
                 ));
             }
         };
@@ -816,6 +819,11 @@ async fn add_proxy(Extension(t): Extension<Ticket>, Json(body): Json<AddProxyReq
         } else {
             None
         };
+        let hysteria2 = if kind == crate::space::proxy::ProxyKind::Hysteria2 {
+            Some(body.hysteria2.as_ref().map(|v| v.normalized()).unwrap_or_default())
+        } else {
+            None
+        };
         let entry = crate::space::proxy::ProxyEntry {
             id: String::new(),
             name: format!("{host_trimmed}:{port}"),
@@ -827,10 +835,15 @@ async fn add_proxy(Extension(t): Extension<Ticket>, Json(body): Json<AddProxyReq
             country: String::new(),
             notes: String::new(),
             vless,
+            hysteria2,
             subscription_id: None,
         };
         if matches!(entry.kind, crate::space::proxy::ProxyKind::Vless) {
             crate::vless::build_xray_config(&entry, 1080)
+                .map_err(|e| err(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+        }
+        if matches!(entry.kind, crate::space::proxy::ProxyKind::Hysteria2) {
+            crate::hysteria2::build_hysteria2_config(&entry, 1080)
                 .map_err(|e| err(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
         }
         entry

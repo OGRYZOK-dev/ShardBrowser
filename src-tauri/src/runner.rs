@@ -1454,7 +1454,7 @@ async fn run_block(
             // not is two visitors, and the site can see both.
             let via_raw = expand(param(p, "via").unwrap_or("profile"), vars);
             let via = via_raw.trim();
-            let (proxy, vless_lease) = match via {
+            let (proxy, bridge_lease) = match via {
                 "host" => (None, None),
                 "" | "profile" => {
                     if bound.id.is_empty() {
@@ -1504,7 +1504,7 @@ async fn run_block(
                 fingerprint,
                 session,
                 proxy,
-                vless_lease,
+                bridge_lease,
                 timeout_s: param_f64(p, "timeout", vars).unwrap_or(30.0),
             })
             .await?;
@@ -1734,7 +1734,7 @@ async fn run_block(
         }
         "proxy.swap" => {
             // Hot-swap the profile's proxy through the core, no restart. Empty
-            // proxy = direct. Accepts `vless://...` or `scheme://user:pass@host:port`.
+            // proxy = direct. Accepts `vless://...`, `hysteria2://...` / `hy2://...`, or `scheme://user:pass@host:port`.
             let proxy = param(p, "proxy").map(|s| expand(s, vars)).unwrap_or_default();
             swap_browser_proxy(profile, &proxy).await?;
             run.log("swapped the proxy");
@@ -2685,7 +2685,7 @@ async fn run_worker(
     }
 }
 
-async fn resolve_http_proxy(raw: &str) -> Result<(Option<String>, Option<crate::vless::VlessLease>)> {
+async fn resolve_http_proxy(raw: &str) -> Result<(Option<String>, Option<crate::space::proxy::BridgeLease>)> {
     if let Some(pr) = proxy::parse_single(raw) {
         let (resolved, lease) = proxy::resolve_transport(&pr).await?;
         Ok((Some(resolved.to_socks5h_proxy_url()), lease))
@@ -2696,8 +2696,9 @@ async fn resolve_http_proxy(raw: &str) -> Result<(Option<String>, Option<crate::
     }
 }
 
-/// Hot-swap the proxy for a running automated browser, bridging `vless://` URIs
-/// through local Xray-core and storing/replacing the live `VlessLease` on `Tracker`.
+/// Hot-swap the proxy for a running automated browser, bridging `vless://` and
+/// `hysteria2://`/`hy2://` URIs through their local SOCKS5 bridge and storing/replacing
+/// the live `BridgeLease` on `Tracker`.
 pub async fn swap_browser_proxy(profile_id: &str, raw_proxy: &str) -> Result<Value> {
     let trimmed = raw_proxy.trim();
     let (args, lease) = if trimmed.is_empty() {
@@ -2709,7 +2710,7 @@ pub async fn swap_browser_proxy(profile_id: &str, raw_proxy: &str) -> Result<Val
         (json!({ "proxy": trimmed }), None)
     };
     let out = cdp::page_call(profile_id, "Traffic.setProxy", args).await?;
-    crate::process::Tracker::shared().set_vless_lease(profile_id, lease);
+    crate::process::Tracker::shared().set_bridge_lease(profile_id, lease);
     Ok(out)
 }
 

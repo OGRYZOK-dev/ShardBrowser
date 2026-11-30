@@ -50,6 +50,15 @@ export const vlessStatus = (path?: string | null) =>
   invoke<VlessStatus>("vless_status", { path: path?.trim() ? path.trim() : null });
 export const vlessEnsure = () => invoke<VlessStatus>("vless_ensure");
 
+export type Hysteria2Status = {
+  installed: boolean;
+  path: string | null;
+  version: string | null;
+};
+export const hysteria2Status = (path?: string | null) =>
+  invoke<Hysteria2Status>("hysteria2_status", { path: path?.trim() ? path.trim() : null });
+export const hysteria2Ensure = () => invoke<Hysteria2Status>("hysteria2_ensure");
+
 export const proxySubscriptionList = () =>
   invoke<ProxySubscription[]>("proxy_subscription_list");
 export const proxySubscriptionAdd = (args: {

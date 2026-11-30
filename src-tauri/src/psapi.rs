@@ -187,6 +187,7 @@ pub async fn import_order_proxies(t: &crate::space::Ticket, order_id: i64, kind:
             country: String::new(),
             notes: format!("ProxyShard order {order_id}"),
             vless: None,
+            hysteria2: None,
             subscription_id: None,
         });
     }
@@ -420,6 +421,7 @@ pub async fn residential_proxy(req: ResiRequest<'_>) -> Result<ProxyEntry> {
             .unwrap_or_default(),
         notes: format!("ProxyShard residential ({plan})"),
         vless: None,
+        hysteria2: None,
         subscription_id: None,
     })
 }

@@ -15,6 +15,8 @@ test("rejects proxy endpoints, auth URLs, vless/socks5 URIs, comments, and base6
   assert.equal(isSubscriptionUrlLine("https://192.0.2.66:443/"), false);
   assert.equal(isSubscriptionUrlLine("socks5://user:pass@host:1080"), false);
   assert.equal(isSubscriptionUrlLine("vless://uuid@host:443?security=reality#node"), false);
+  assert.equal(isSubscriptionUrlLine("hysteria2://secret@hy.example:443?sni=cdn.example#edge"), false);
+  assert.equal(isSubscriptionUrlLine("hy2://secret@hy.example:443#edge"), false);
   assert.equal(isSubscriptionUrlLine("# https://provider.example/sub"), false);
   assert.equal(isSubscriptionUrlLine("198.51.100.7:8080:user:pass"), false);
 });
@@ -40,6 +42,15 @@ test("splitBulkInput separates single, multiple, mixed, and base64 inputs cleanl
   assert.equal(
     mixed.proxyText,
     "vless://11111111-1111-4111-8111-111111111111@host:443#nl\n198.51.100.7:8080",
+  );
+
+  const hy2 = splitBulkInput(
+    "https://a.example/sub\nhysteria2://secret@hy.example:443#edge\nhy2://secret@hy.example:8443#alias",
+  );
+  assert.deepEqual(hy2.subscriptionUrls, ["https://a.example/sub"]);
+  assert.equal(
+    hy2.proxyText,
+    "hysteria2://secret@hy.example:443#edge\nhy2://secret@hy.example:8443#alias",
   );
 
   const b64 = splitBulkInput("dmxlc3M6Ly91dWlkQGhvc3Q6NDQz");

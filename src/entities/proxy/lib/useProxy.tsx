@@ -23,6 +23,7 @@ import { inTeam, onProxy, teamRefusal } from '../../space';
 import { toast } from '../../../shared/model/toast';
 import { clip, copySecret } from '../../../shared/lib/clipboard';
 import { deferDelete } from '../../../shared/lib/deferDelete';
+import { proxyLabel, visibleProxyName } from './labels';
 import { clipboardTooBig } from '../../../shared/lib/pickFile';
 import { storeBus } from '../../../shared/lib/storeBus';
 import { onSpaceMoved } from '../../../shared/api/invoke';
@@ -32,6 +33,7 @@ import { stampMs } from '../../../shared/lib/utils';
 import { t } from '../../../shared/i18n';
 import { ProfileMeta } from '../../profile/model/types';
 import { proxyStatus } from './status';
+import { formatHysteria2Uri } from './hysteria2';
 import { formatVlessUri } from './vless';
 import { splitBulkInput } from './subscriptionUrl';
 
@@ -60,7 +62,7 @@ function deleteProxies(get: () => ProxyStore, set: (p: Partial<ProxyStore>) => v
     // A team's rules first: one it may not delete never leaves the list, so it never comes back either.
     const refused = asked.filter((p) => teamRefusal('delete', onProxy(p.id)));
     if (refused.length > 0) {
-        const name = refused[0].name || `${refused[0].host}:${refused[0].port}`;
+        const name = proxyLabel(refused[0]);
         toast.fail({
             title: refused.length === 1 ? t("useProxy.deleteFailedOne", { name }) : t("useProxy.deleteFailedMany", { n: refused.length }),
             detail: teamRefusal('delete', onProxy(refused[0].id)),
@@ -70,7 +72,7 @@ function deleteProxies(get: () => ProxyStore, set: (p: Partial<ProxyStore>) => v
     if (targets.length === 0) return;
     const ids = new Set(targets.map((p) => p.id));
     const users = get().profiles.filter((p) => p.proxy_id !== null && ids.has(p.proxy_id)).map((p) => p.id);
-    const nameOf = (p: ProxyEntry) => p.name || `${p.host}:${p.port}`;
+    const nameOf = (p: ProxyEntry) => proxyLabel(p);
     const one = targets.length === 1;
     const key = `proxies:${[...ids].sort().join(",")}`;
     let wasSelected: string[] = [];
@@ -124,7 +126,7 @@ export type ProxyFilters = {
     status: 'any' | 'working' | 'failed' | 'untested';
     /** Whether a profile uses it. */
     used: 'any' | 'used' | 'unused';
-    kind: '' | 'socks5' | 'http' | 'https' | 'vless';
+    kind: '' | 'socks5' | 'http' | 'https' | 'vless' | 'hysteria2';
     /** An upper-case country code. */
     country: string;
 };
@@ -182,6 +184,9 @@ export function filterProxies(
             (p.vless?.sni ?? '').toLowerCase().includes(q) ||
             (p.vless?.network ?? '').toLowerCase().includes(q) ||
             (p.vless?.security ?? '').toLowerCase().includes(q) ||
+            (p.hysteria2?.sni ?? '').toLowerCase().includes(q) ||
+            (p.hysteria2?.obfs ?? '').toLowerCase().includes(q) ||
+            (p.hysteria2?.mport ?? '').toLowerCase().includes(q) ||
             (snap?.ip ?? '').toLowerCase().includes(q) ||
             (snap?.city ?? '').toLowerCase().includes(q) ||
             (snap?.isp ?? '').toLowerCase().includes(q)
@@ -199,7 +204,7 @@ export function sortProxies(
     if (sort === 'added') return list;
     const out = [...list];
     const latency = (p: ProxyEntry) => snapshots[p.id]?.tcp_ms ?? Number.POSITIVE_INFINITY;
-    if (sort === 'name') out.sort((a, b) => (a.name || a.host).localeCompare(b.name || b.host, undefined, { numeric: true }));
+    if (sort === 'name') out.sort((a, b) => (visibleProxyName(a.name) || a.host).localeCompare(visibleProxyName(b.name) || b.host, undefined, { numeric: true }));
     if (sort === 'latency') out.sort((a, b) => latency(a) - latency(b));
     if (sort === 'tested') out.sort((a, b) => stamp(snapshots[b.id]?.last_seen) - stamp(snapshots[a.id]?.last_seen));
     if (sort === 'profiles') out.sort((a, b) => (used[b.id] ?? 0) - (used[a.id] ?? 0));
@@ -521,7 +526,7 @@ export const useProxy = create<ProxyStore>((set, get) => ({
         // A team's rules first: a new one needs Create in the team, a change Edit on it.
         const known = !!entry.id && get().proxies.some((p) => p.id === entry.id);
         const refused = known ? teamRefusal('edit', onProxy(entry.id)) : teamRefusal('create');
-        if (refused) { toast.fail({ title: t("useProxy.saveFailed", { name: entry.name }), detail: refused, subject: entry.name }); return false; }
+        if (refused) { toast.fail({ title: t("useProxy.saveFailed", { name: proxyLabel(entry) }), detail: refused, subject: proxyLabel(entry) }); return false; }
         try {
             const saved = await proxySave(entry);
             set({ proxies: get().proxies.map((p) => (p.id === saved.id ? saved : p)) });
@@ -529,7 +534,7 @@ export const useProxy = create<ProxyStore>((set, get) => ({
             storeBus.emit('proxies', 'proxies');
             return true;
         } catch (e) {
-            toast.fail({ title: t("useProxy.saveFailed", { name: entry.name }), detail: e, subject: entry.name });
+            toast.fail({ title: t("useProxy.saveFailed", { name: proxyLabel(entry) }), detail: e, subject: proxyLabel(entry) });
             return false;
         }
     },
@@ -601,12 +606,12 @@ export const useProxy = create<ProxyStore>((set, get) => ({
         const newName = name.trim();
         if (newName === entry.name) return;
         const refused = teamRefusal('edit', onProxy(id));
-        if (refused) { toast.fail({ title: t("useProxy.renameFailed", { name: entry.name }), detail: refused, subject: entry.name }); return; }
+        if (refused) { toast.fail({ title: t("useProxy.renameFailed", { name: proxyLabel(entry) }), detail: refused, subject: proxyLabel(entry) }); return; }
         try {
             await proxySave({ ...entry, name: newName });
             get().reload();
             storeBus.emit('proxies', 'proxies');
-        } catch (e) { toast.fail({ title: t("useProxy.renameFailed", { name: entry.name }), detail: e, subject: entry.name }); }
+        } catch (e) { toast.fail({ title: t("useProxy.renameFailed", { name: proxyLabel(entry) }), detail: e, subject: proxyLabel(entry) }); }
     },
     removeProxy: async (id) => {
         const entry = get().proxies.find((p) => p.id === id);
@@ -656,6 +661,7 @@ export const useProxy = create<ProxyStore>((set, get) => ({
         if (targets.length === 0) return;
         const lines = targets.map((p) => {
             if (p.kind === "vless") return formatVlessUri(p);
+            if (p.kind === "hysteria2") return formatHysteria2Uri(p);
             const auth = p.username || p.password ? `${p.username}:${p.password}@` : "";
             const base = `${p.kind}://${auth}${p.host}:${p.port}`;
             // Only the name: the country is derived by the test on import, so
@@ -665,7 +671,7 @@ export const useProxy = create<ProxyStore>((set, get) => ({
         });
         const text = lines.join("\n");
         // Lines with credentials leave the clipboard after a minute (SEC-11).
-        const secret = targets.some((p) => p.kind === "vless" || p.username || p.password);
+        const secret = targets.some((p) => p.kind === "vless" || p.kind === "hysteria2" || p.username || p.password);
         (secret ? copySecret(text) : clip.write(text)).then(
             () => toast.ok(
                 targets.length === 1 ? t("useProxy.copiedOne") : t("useProxy.copiedMany", { n: targets.length }),

@@ -190,7 +190,7 @@ fn client(proxy: Option<&ProxyEntry>, chrome: &str) -> Result<reqwest::Client> {
 /// Fetches the current CDM into `cache` when the server has a newer one than
 /// `have`. Returns the version put there, or None when `have` is current.
 pub async fn fetch(proxy: Option<&ProxyEntry>, chrome: &str, have: Option<&str>, cache: &Path, background: bool) -> Result<Option<String>> {
-    let (local_proxy, _vless_lease) = match proxy {
+    let (local_proxy, _bridge_lease) = match proxy {
         Some(p) => {
             let (resolved, lease) = crate::space::proxy::resolve_transport(p).await?;
             (Some(resolved), lease)

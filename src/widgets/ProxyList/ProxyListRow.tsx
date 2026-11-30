@@ -9,7 +9,7 @@ import { fmtTs, HOST_OS } from "../../shared/lib/utils";
 import { slideDelayOf } from "../../shared/lib/arrival";
 import { useT } from "../../shared/i18n";
 import { useRightsChange } from "../../entities/space";
-import { proxyStatus, useProxy, type ProxyColumnId, type ProxyEntry } from "../../entities/proxy";
+import { proxyLabel, proxyStatus, useProxy, type ProxyColumnId, type ProxyEntry } from "../../entities/proxy";
 import { ariaOf, capOf, command, commandsFor, iconOf, menuItemsFor, proxyRowSubject, reasonOf, runCommand } from "../../features/commands";
 import { pointerMoved } from "../../shared/lib/pointer";
 import { rowFill } from "../../shared/ui/rowFill";
@@ -62,11 +62,12 @@ export const ProxyListRow = memo(function ProxyListRow({ proxy, profileCount, to
   const hold = longPress.bind(p.id);
 
   const address = `${p.host}:${p.port}`;
+  const name = proxyLabel(p);
   // The registry's menu (UI-29): the selection when this row is part of
   // it, else this proxy alone, and its heading says which (ruling 4).
   const openMenu = (e: React.MouseEvent) => {
     const subject = proxyRowSubject(p.id);
-    const heading = subject.ids.length > 1 ? t("commands.nProxies", { n: subject.ids.length }) : p.name || address;
+    const heading = subject.ids.length > 1 ? t("commands.nProxies", { n: subject.ids.length }) : name;
     onMenu(e, menuItemsFor("rowMenu", "proxies", subject), { heading });
   };
   const test = command("proxy.test");
@@ -106,8 +107,8 @@ export const ProxyListRow = memo(function ProxyListRow({ proxy, profileCount, to
           >
             {/* As wide as its names need (owner, 2026-09-30): a rare long
                 one is cut, and shows whole on hover. */}
-            <Tooltip content={p.name || address} whenTruncated>
-              <span className="min-w-0 truncate text-ui">{p.name || address}</span>
+            <Tooltip content={name} whenTruncated>
+              <span className="min-w-0 truncate text-ui">{name}</span>
             </Tooltip>
             {/* The Test column hidden, a failed last test still shows, as a
                 mark and a word, never a hue alone (A11Y-18). */}
@@ -254,7 +255,7 @@ export const ProxyListRow = memo(function ProxyListRow({ proxy, profileCount, to
             every box shows (`list-select-box`, the list's class, never this row's). */}
         <span className="list-select-box">
           <Checkbox
-            aria-label={t("proxyList.select", { name: p.name || address })}
+            aria-label={t("proxyList.select", { name })}
             tabIndex={active ? 0 : -1}
             checked={isSel}
             onChange={() => { if (!shiftPress.current && !modPress.current) toggleSelect(p.id); }}

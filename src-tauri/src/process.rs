@@ -56,8 +56,8 @@ struct ChildEntry {
     started_at: Instant,
     /// Library extensions it started with: their folders are not swapped under it.
     extensions: Vec<String>,
-    /// Held local Xray bridge lease for VLESS profiles (swappable via `proxy.swap`).
-    vless: Option<crate::vless::VlessLease>,
+    /// Held local proxy bridge lease for VLESS / Hysteria2 profiles (swappable via `proxy.swap`).
+    bridge: Option<crate::space::proxy::BridgeLease>,
 }
 
 /// What is done once a browser has closed for good.
@@ -116,7 +116,7 @@ impl Tracker {
         udd: PathBuf,
         exit: ExitHook,
         extensions: Vec<String>,
-        vless: Option<crate::vless::VlessLease>,
+        bridge: Option<crate::space::proxy::BridgeLease>,
     ) -> u32 {
         static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let pid = child.id().unwrap_or(0);
@@ -134,7 +134,7 @@ impl Tracker {
                     cdp: None,
                     started_at: Instant::now(),
                     extensions,
-                    vless,
+                    bridge,
                 },
             );
             // Replacing the entry drops the old killer and orphans that browser.
@@ -226,23 +226,23 @@ impl Tracker {
         self.inner.lock().ok()?.get(profile_id)?.cdp.clone()
     }
 
-    pub fn set_vless_lease(&self, profile_id: &str, lease: Option<crate::vless::VlessLease>) {
+    pub fn set_bridge_lease(&self, profile_id: &str, lease: Option<crate::space::proxy::BridgeLease>) {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(entry) = g.get_mut(profile_id) {
-            entry.vless = lease;
+            entry.bridge = lease;
         }
     }
 
-    pub fn has_vless(&self) -> bool {
+    pub fn has_bridge(&self) -> bool {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        g.values().any(|e| e.vless.is_some())
+        g.values().any(|e| e.bridge.is_some())
     }
 
-    pub async fn close_vless(&self, limit: Duration) {
+    pub async fn close_bridged(&self, limit: Duration) {
         let ids: Vec<String> = {
             let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             g.iter()
-                .filter(|(_, e)| e.vless.is_some())
+                .filter(|(_, e)| e.bridge.is_some())
                 .map(|(id, _)| id.clone())
                 .collect()
         };
@@ -250,7 +250,7 @@ impl Tracker {
             let _ = self.kill(id).await;
         }
         let until = std::time::Instant::now() + limit;
-        while self.has_vless() && std::time::Instant::now() < until {
+        while self.has_bridge() && std::time::Instant::now() < until {
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
     }

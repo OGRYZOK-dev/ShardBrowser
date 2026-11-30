@@ -33,6 +33,8 @@ export type Settings = {
   store_proxy?: string | null;
   /** Optional override path to the Xray-core binary used for VLESS proxies. */
   xray_path?: string | null;
+  /** Optional override path to the Hysteria2 binary used for Hysteria2 proxies. */
+  hysteria_path?: string | null;
 };
 
 /** Where profiles, user-data, extensions and the trash live. */

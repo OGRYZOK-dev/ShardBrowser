@@ -270,6 +270,8 @@ const RULES: &[(&str, Need)] = &[
     ("proxy_bulk_parse", Machine),
     ("vless_status", Machine),
     ("vless_ensure", Machine),
+    ("hysteria2_status", Machine),
+    ("hysteria2_ensure", Machine),
     ("proxy_subscription_list", Off),
     ("proxy_subscription_add", Off),
     ("proxy_subscription_refresh", Off),

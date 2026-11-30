@@ -11,6 +11,9 @@ pub struct Settings {
     /// Optional path to a custom Xray-core executable for VLESS proxies.
     #[serde(default)]
     pub xray_path: Option<String>,
+    /// Optional path to a custom Hysteria2 executable for Hysteria2 proxies.
+    #[serde(default)]
+    pub hysteria_path: Option<String>,
     /// Theme: "dark" (default) or "light".
     #[serde(default = "default_theme")]
     pub theme: String,
@@ -112,6 +115,7 @@ fn defaults() -> Settings {
     Settings {
         browser_path: None,
         xray_path: None,
+        hysteria_path: None,
         theme: default_theme(),
         geo_checker: Some("ip-api.com".into()),
         geo_custom_url: None,
