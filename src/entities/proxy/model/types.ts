@@ -1,4 +1,4 @@
-export type ProxyKind = "socks5" | "http" | "https" | "vless";
+export type ProxyKind = "socks5" | "http" | "https" | "vless" | "hysteria2";
 
 export interface VlessConfig {
   encryption?: string;
@@ -25,6 +25,19 @@ export interface VlessConfig {
   extra?: string;
 }
 
+export interface Hysteria2Config {
+  sni?: string;
+  insecure?: boolean;
+  pin_sha256?: string;
+  obfs?: string;
+  obfs_password?: string;
+  mport?: string;
+  up?: string;
+  down?: string;
+  hop_interval?: string;
+  fast_open?: boolean;
+}
+
 export type ProxyEntry = {
   id: string;
   name: string;
@@ -36,6 +49,7 @@ export type ProxyEntry = {
   country: string;
   notes: string;
   vless?: VlessConfig;
+  hysteria2?: Hysteria2Config;
   subscription_id?: string | null;
 };
 

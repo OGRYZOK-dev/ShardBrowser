@@ -2469,15 +2469,15 @@ components:
 
     AddProxyRequest:
       type: object
-      description: A proxy string OR explicit fields (if `proxy` is set, it wins and `vless` is ignored).
+      description: A proxy string OR explicit fields (if `proxy` is set, it wins and `vless` / `hysteria2` are ignored).
       properties:
         proxy:
           type: string
-          description: "`vless://uuid@host:port?...`, `scheme://user:pass@host:port` or `host:port:user:pass`."
-        kind: { type: string, enum: [socks5, http, https, vless] }
+          description: "`vless://uuid@host:port?...`, `hysteria2://auth@host:port?...` (`hy2://...`), `scheme://user:pass@host:port` or `host:port:user:pass`."
+        kind: { type: string, enum: [socks5, http, https, vless, hysteria2] }
         host: { type: string }
         port: { type: integer }
-        username: { type: string, description: "Proxy username, or VLESS UUID when `kind` is `vless`." }
+        username: { type: string, description: "Proxy username, VLESS UUID when `kind` is `vless`, or optional Hysteria2 username." }
         password: { type: string }
         name: { type: string }
         country: { type: string }
@@ -2487,6 +2487,8 @@ components:
           description: "The provider's change-IP link (http/https). Kept on this computer only, never returned."
         vless:
           $ref: "#/components/schemas/VlessConfig"
+        hysteria2:
+          $ref: "#/components/schemas/Hysteria2Config"
 
     VlessConfig:
       type: object
@@ -2515,13 +2517,28 @@ components:
         seed: { type: string }
         extra: { type: string }
 
+    Hysteria2Config:
+      type: object
+      description: Extra TLS, obfuscation, and congestion parameters for Hysteria2 proxies (single-token auth sits in `password`, or `username` + `password` for `user:pass` auth).
+      properties:
+        sni: { type: string }
+        insecure: { type: boolean }
+        pin_sha256: { type: string }
+        obfs: { type: string }
+        obfs_password: { type: string }
+        mport: { type: string }
+        up: { type: string }
+        down: { type: string }
+        hop_interval: { type: string }
+        fast_open: { type: boolean }
+
     ProxySummary:
       type: object
       description: Stored proxy without credentials.
       properties:
         id: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [socks5, http, https, vless] }
+        kind: { type: string, enum: [socks5, http, https, vless, hysteria2] }
         host: { type: string }
         port: { type: integer }
         country: { type: string, description: Informational tag (e.g. "US"). }
@@ -2557,7 +2574,7 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [socks5, http, https, vless] }
+        kind: { type: string, enum: [socks5, http, https, vless, hysteria2] }
         host: { type: string }
         port: { type: integer }
         username: { type: string }
@@ -2566,6 +2583,8 @@ components:
         notes: { type: string }
         vless:
           $ref: "#/components/schemas/VlessConfig"
+        hysteria2:
+          $ref: "#/components/schemas/Hysteria2Config"
 
     AutomationBranch:
       description: |

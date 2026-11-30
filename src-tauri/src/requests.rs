@@ -25,7 +25,7 @@ use std::time::Duration;
 
 struct SessionEntry {
     client: wreq::Client,
-    _vless_lease: Option<crate::vless::VlessLease>,
+    _bridge_lease: Option<crate::space::proxy::BridgeLease>,
 }
 
 /// Clients held open by name. Never keyed on the URL: a session is the
@@ -66,7 +66,7 @@ pub struct Request {
     pub fingerprint: Option<String>,
     pub session: Option<String>,
     pub proxy: Option<String>,
-    pub vless_lease: Option<crate::vless::VlessLease>,
+    pub bridge_lease: Option<crate::space::proxy::BridgeLease>,
     pub timeout_s: f64,
 }
 
@@ -121,7 +121,7 @@ pub async fn send(req: Request) -> Result<Value> {
                             name.to_string(),
                             SessionEntry {
                                 client: c.clone(),
-                                _vless_lease: req.vless_lease,
+                                _bridge_lease: req.bridge_lease,
                             },
                         );
                     c

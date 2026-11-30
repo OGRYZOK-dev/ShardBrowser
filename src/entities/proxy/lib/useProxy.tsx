@@ -32,6 +32,7 @@ import { stampMs } from '../../../shared/lib/utils';
 import { t } from '../../../shared/i18n';
 import { ProfileMeta } from '../../profile/model/types';
 import { proxyStatus } from './status';
+import { formatHysteria2Uri } from './hysteria2';
 import { formatVlessUri } from './vless';
 import { splitBulkInput } from './subscriptionUrl';
 
@@ -124,7 +125,7 @@ export type ProxyFilters = {
     status: 'any' | 'working' | 'failed' | 'untested';
     /** Whether a profile uses it. */
     used: 'any' | 'used' | 'unused';
-    kind: '' | 'socks5' | 'http' | 'https' | 'vless';
+    kind: '' | 'socks5' | 'http' | 'https' | 'vless' | 'hysteria2';
     /** An upper-case country code. */
     country: string;
 };
@@ -182,6 +183,9 @@ export function filterProxies(
             (p.vless?.sni ?? '').toLowerCase().includes(q) ||
             (p.vless?.network ?? '').toLowerCase().includes(q) ||
             (p.vless?.security ?? '').toLowerCase().includes(q) ||
+            (p.hysteria2?.sni ?? '').toLowerCase().includes(q) ||
+            (p.hysteria2?.obfs ?? '').toLowerCase().includes(q) ||
+            (p.hysteria2?.mport ?? '').toLowerCase().includes(q) ||
             (snap?.ip ?? '').toLowerCase().includes(q) ||
             (snap?.city ?? '').toLowerCase().includes(q) ||
             (snap?.isp ?? '').toLowerCase().includes(q)
@@ -656,6 +660,7 @@ export const useProxy = create<ProxyStore>((set, get) => ({
         if (targets.length === 0) return;
         const lines = targets.map((p) => {
             if (p.kind === "vless") return formatVlessUri(p);
+            if (p.kind === "hysteria2") return formatHysteria2Uri(p);
             const auth = p.username || p.password ? `${p.username}:${p.password}@` : "";
             const base = `${p.kind}://${auth}${p.host}:${p.port}`;
             // Only the name: the country is derived by the test on import, so
@@ -665,7 +670,7 @@ export const useProxy = create<ProxyStore>((set, get) => ({
         });
         const text = lines.join("\n");
         // Lines with credentials leave the clipboard after a minute (SEC-11).
-        const secret = targets.some((p) => p.kind === "vless" || p.username || p.password);
+        const secret = targets.some((p) => p.kind === "vless" || p.kind === "hysteria2" || p.username || p.password);
         (secret ? copySecret(text) : clip.write(text)).then(
             () => toast.ok(
                 targets.length === 1 ? t("useProxy.copiedOne") : t("useProxy.copiedMany", { n: targets.length }),

@@ -490,7 +490,7 @@ pub(crate) fn store_proxy_chosen() -> bool {
 
 /// A client for `url` through the proxy chosen for the Web Store (#154), never
 /// straight from this computer. A loopback address (tests, a local mirror) goes direct.
-async fn store_client(url: &str, ua: &str) -> std::result::Result<(reqwest::ClientBuilder, Option<crate::vless::VlessLease>), String> {
+async fn store_client(url: &str, ua: &str) -> std::result::Result<(reqwest::ClientBuilder, Option<crate::space::proxy::BridgeLease>), String> {
     let builder = reqwest::Client::builder().user_agent(ua);
     let loopback = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).is_some_and(|h| {
         h == "localhost" || h.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
@@ -520,7 +520,7 @@ pub(in crate::space) async fn fetch(
     progress: &(dyn Fn(u64) + Send + Sync),
 ) -> Result<()> {
     use tokio::io::AsyncWriteExt;
-    let (builder, _vless_lease) = store_client(url, ua)
+    let (builder, _bridge_lease) = store_client(url, ua)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
     let client = builder
@@ -580,7 +580,7 @@ pub(in crate::space) async fn get_small(url: &str, ua: &str, timeout: std::time:
             format!("could not reach the Web Store: {e}")
         }
     };
-    let (builder, _vless_lease) = store_client(url, ua).await?;
+    let (builder, _bridge_lease) = store_client(url, ua).await?;
     let client = builder
         .connect_timeout(std::time::Duration::from_secs(10).min(timeout))
         .timeout(timeout)

@@ -282,6 +282,8 @@ fn contains_known_scheme(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     [
         "vless://",
+        "hysteria2://",
+        "hy2://",
         "socks5://",
         "socks5h://",
         "http://",
@@ -324,6 +326,8 @@ fn is_supported_scheme(line: &str) -> bool {
     }
     let lower = line.to_ascii_lowercase();
     lower.starts_with("vless://")
+        || lower.starts_with("hysteria2://")
+        || lower.starts_with("hy2://")
         || lower.starts_with("socks5://")
         || lower.starts_with("socks5h://")
         || lower.starts_with("http://")
@@ -527,7 +531,7 @@ fn sync_proxies_unlocked(
     // Count endpoint keys across existing unused + incoming unmatched so ambiguous session-routed gateways don't cross-bind
     let endpoint_key = |p: &ProxyEntry| {
         (
-            matches!(p.kind, ProxyKind::Vless),
+            p.is_bridged(),
             format!("{:?}", p.kind),
             p.host.clone(),
             p.port,
@@ -914,7 +918,8 @@ mod tests {
         let body_plain = [
             sample_vless("11111111-1111-4111-8111-111111111111", "nl.example.net", 443, "🇳🇱%20Amsterdam%2001"),
             sample_vless("22222222-2222-4222-8222-222222222222", "de.example.net", 443, "🇩🇪 Frankfurt 02"),
-            "hysteria2://secret@hy.example.net:443#DE%20Hysteria".to_string(),
+            "hysteria2://secret@hy.example.net:443#🇩🇪%20Hysteria".to_string(),
+            "vmess://eyJhZGQiOiJ2LmV4YW1wbGUubmV0In0=#SE%20VMess".to_string(),
             "trojan://pass@tr.example.net:443#SE%20Trojan".to_string(),
             "socks5://user:pass@se.example.net:1080#🇸🇪%20Stockholm".to_string(),
         ]
@@ -939,13 +944,15 @@ mod tests {
         assert_eq!(parsed.total_bytes, Some(10000));
         assert_eq!(parsed.expire_at, Some(1900000000));
         assert_eq!(parsed.announce.as_deref(), Some("Line 1\nLine 2"));
-        assert_eq!(parsed.entries.len(), 3);
+        assert_eq!(parsed.entries.len(), 4);
         assert_eq!(parsed.skipped_count, 2);
         assert_eq!(parsed.entries[0].country, "NL");
         assert_eq!(parsed.entries[0].name, "🇳🇱 Amsterdam 01");
         assert_eq!(parsed.entries[1].country, "DE");
-        assert_eq!(parsed.entries[2].country, "SE");
-        assert_eq!(parsed.entries[2].kind, ProxyKind::Socks5);
+        assert_eq!(parsed.entries[2].country, "DE");
+        assert_eq!(parsed.entries[2].kind, ProxyKind::Hysteria2);
+        assert_eq!(parsed.entries[3].country, "SE");
+        assert_eq!(parsed.entries[3].kind, ProxyKind::Socks5);
     }
 
     #[test]
@@ -964,6 +971,7 @@ mod tests {
             country: "US".into(),
             notes: "keep me".into(),
             vless: None,
+            hysteria2: None,
             subscription_id: None,
         };
         proxy::save(&proxy::ProxyStore {

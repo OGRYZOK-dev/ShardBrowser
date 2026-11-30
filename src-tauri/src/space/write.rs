@@ -453,7 +453,7 @@ pub async fn save_proxy_for_binding(
                 && p.host == entry.host
                 && p.port == entry.port
                 && p.username == entry.username
-                && !matches!(entry.kind, super::proxy::ProxyKind::Vless)
+                && !entry.is_bridged()
         })
     });
     match own {

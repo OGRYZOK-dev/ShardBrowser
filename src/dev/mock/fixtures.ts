@@ -368,6 +368,27 @@ const PROXIES: ProxyEntry[] = [
       spider_x: "/",
     },
   },
+  {
+    id: "px-hy2-1",
+    name: "Hysteria2 Amsterdam",
+    kind: "hysteria2",
+    host: "198.51.100.88",
+    port: 443,
+    username: "",
+    password: "mock-hy2-secret",
+    country: "NL",
+    notes: "Demo Hysteria2 Salamander node",
+    hysteria2: {
+      sni: "www.cloudflare.com",
+      obfs: "salamander",
+      obfs_password: "mock-obfs-pw",
+      mport: "20000-30000",
+      up: "50 mbps",
+      down: "200 mbps",
+      hop_interval: "30s",
+      fast_open: true,
+    },
+  },
 ];
 
 const DEMO_SUB_ID = "sub-shardnet";
@@ -543,8 +564,8 @@ function snapshot(p: ProxyEntry, minutesAgo: number, ok = true): ProxyTestSnapsh
     latitude: ok ? g[5] : 0,
     longitude: ok ? g[6] : 0,
     tcp_ms: ok ? 38 + base * 2 : null,
-    udp_ms: ok && (p.kind === "vless" || (p.kind === "socks5" && /proxyshard|shardx\./.test(p.host))) ? 52 + base * 2 : null,
-    udp_error: ok && !(p.kind === "vless" || (p.kind === "socks5" && /proxyshard|shardx\./.test(p.host))) ? "SOCKS5 UDP ASSOCIATE refused" : null,
+    udp_ms: ok && (p.kind === "vless" || p.kind === "hysteria2" || (p.kind === "socks5" && /proxyshard|shardx\./.test(p.host))) ? 52 + base * 2 : null,
+    udp_error: ok && !(p.kind === "vless" || p.kind === "hysteria2" || (p.kind === "socks5" && /proxyshard|shardx\./.test(p.host))) ? "SOCKS5 UDP ASSOCIATE refused" : null,
     geo_error: ok ? null : "connect timed out after 8000 ms",
     provider: "ip-api.com",
   };

@@ -6,10 +6,10 @@ import { SelectField } from "../../shared/ui/SelectField";
 import { PropertyRow, PropertySheet, PropertyValue } from "../../shared/ui/peek";
 import { toast } from "../../shared/model/toast";
 import { useT } from "../../shared/i18n";
-import { normalizeVlessConfig, useProxy, vlessSummaryTags, type ProxyEntry } from "../../entities/proxy";
+import { normalizeHysteria2Config, normalizeVlessConfig, useProxy, vlessSummaryTags, type ProxyEntry } from "../../entities/proxy";
 import { PS_SIGNATURES, psActive, psSignatureSet } from "../../entities/proxyshard";
 
-const KIND = { socks5: "SOCKS5", http: "HTTP", https: "HTTPS", vless: "VLESS" } as const;
+const KIND = { socks5: "SOCKS5", http: "HTTP", https: "HTTPS", vless: "VLESS", hysteria2: "HYSTERIA2" } as const;
 
 /// A proxy's details, read: label and value rows, as the profile panel's.
 /// Nothing here changes the proxy; Edit in the header opens the dialog where
@@ -24,6 +24,20 @@ export function Details({ proxy: p }: { proxy: ProxyEntry }) {
   const none = t("proxyPeek.none");
   const isVless = p.kind === "vless";
   const vless = isVless ? normalizeVlessConfig(p.vless) : null;
+  const hy2 = p.kind === "hysteria2" ? normalizeHysteria2Config(p.hysteria2) : null;
+  const hy2Bandwidth = hy2 ? [hy2.up, hy2.down].filter(Boolean).join(" / ") : "";
+  const hy2Summary = hy2
+    ? [
+        "QUIC",
+        hy2.sni,
+        hy2.obfs === "salamander" ? "Salamander" : hy2.obfs,
+        hy2.mport,
+        hy2Bandwidth,
+        hy2.fast_open ? t("proxyEditor.hy2FastOpen") : "",
+        hy2.insecure ? t("proxyEditor.hy2Insecure") : "",
+        hy2.pin_sha256,
+      ].filter(Boolean).join(" / ")
+    : "";
   const row = (id: string, label: string, value: ReactNode, opts: { empty?: boolean; wrap?: boolean; mono?: boolean; selectable?: boolean } = {}) => (
     <PropertyRow id={id} label={label}>
       {() => (
@@ -63,8 +77,8 @@ export function Details({ proxy: p }: { proxy: ProxyEntry }) {
           </PropertyRow>
         ) : (
           <>
-            {row("username", t("proxyEditor.usernameLabel"), p.username || none, { empty: !p.username, selectable: !!p.username })}
-            <PropertyRow id="password" label={t("proxyEditor.passwordLabel")}>
+            {row("username", p.kind === "hysteria2" ? t("proxyEditor.hy2AuthUser") : t("proxyEditor.usernameLabel"), p.username || none, { empty: !p.username, selectable: !!p.username })}
+            <PropertyRow id="password" label={p.kind === "hysteria2" ? t("proxyEditor.hy2AuthPass") : t("proxyEditor.passwordLabel")}>
               {() => (
                 <>
                   <PropertyValue empty={!p.password}>
@@ -102,6 +116,15 @@ export function Details({ proxy: p }: { proxy: ProxyEntry }) {
         {vless?.alpn && row("vless-alpn", t("proxyEditor.vlessAlpn"), vless.alpn, { mono: true })}
         {vless?.allow_insecure && row("vless-insecure", t("proxyEditor.vlessAllowInsecure"), t("proxyEditor.enabled"))}
         {vless && vless.encryption && vless.encryption !== "none" && row("vless-enc", t("proxyEditor.vlessEncryption"), vless.encryption, { mono: true, selectable: true })}
+        {hy2 && row("hy2-summary", t("proxyPeek.hy2Config"), hy2Summary)}
+        {hy2?.sni && row("hy2-sni", t("proxyEditor.hy2Sni"), hy2.sni, { mono: true, selectable: true })}
+        {hy2?.obfs && row("hy2-obfs", t("proxyEditor.hy2Obfs"), hy2.obfs === "salamander" ? "Salamander" : hy2.obfs, { mono: true })}
+        {hy2?.mport && row("hy2-mport", t("proxyEditor.hy2Mport"), hy2.mport, { mono: true, selectable: true })}
+        {hy2 && hy2Bandwidth && row("hy2-bw", hy2.up && hy2.down ? `${t("proxyEditor.hy2Up")} / ${t("proxyEditor.hy2Down")}` : hy2.up ? t("proxyEditor.hy2Up") : t("proxyEditor.hy2Down"), hy2Bandwidth, { mono: true, selectable: true })}
+        {hy2?.hop_interval && row("hy2-hop", t("proxyEditor.hy2HopInterval"), hy2.hop_interval, { mono: true })}
+        {hy2?.fast_open && row("hy2-fast", t("proxyEditor.hy2FastOpen"), t("proxyEditor.enabled"))}
+        {hy2?.insecure && row("hy2-insecure", t("proxyEditor.hy2Insecure"), t("proxyEditor.enabled"))}
+        {hy2?.pin_sha256 && row("hy2-pin", t("proxyEditor.hy2CertSha256"), hy2.pin_sha256, { mono: true, selectable: true })}
         <PropertyRow id="country" label={t("proxyEditor.countryLabel")}>
           {() => (
             <PropertyValue empty={!p.country}>

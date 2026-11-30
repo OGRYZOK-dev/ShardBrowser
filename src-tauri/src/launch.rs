@@ -608,8 +608,8 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
         let bin = bin.to_path_buf();
         tokio::task::spawn_blocking(move || crate::runtime::engine_loads_extensions_alone(&bin))
     });
-    // Start a local Xray SOCKS5 bridge before probing/launching VLESS profiles.
-    let (effective_proxy, vless_lease) = match input.proxy.as_ref() {
+    // Start a local bridge (Xray / Hysteria2) SOCKS5 listener before probing/launching bridged profiles.
+    let (effective_proxy, bridge_lease) = match input.proxy.as_ref() {
         Some(p) => {
             let (resolved, lease) = proxy::resolve_transport(p).await?;
             check_cancel(&input.profile_id)?;
@@ -618,10 +618,10 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
         None => (None, None),
     };
     let proxy_server_arg = effective_proxy.as_ref().map(|p| p.to_proxy_server_arg());
-    let is_vless = input
+    let is_bridged = input
         .proxy
         .as_ref()
-        .is_some_and(|orig| matches!(orig.kind, proxy::ProxyKind::Vless));
+        .is_some_and(|orig| orig.is_bridged());
     let display_host = input
         .proxy
         .as_ref()
@@ -641,12 +641,12 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
                     eprintln!("[launcher] UDP relay OK ({ms} ms) for proxy {display_host}");
                     true
                 }
-                Err(e) if is_vless => {
-                    // For VLESS, Chromium sends UDP only over loopback to Xray; a failed
-                    // loopback probe definitively means this VLESS bridge cannot carry UDP.
-                    // Never probe direct host STUN here (it leaks host traffic and falsely
-                    // assumes a per-app VPN on censored networks).
-                    eprintln!("[launcher] UDP relay unavailable for VLESS proxy {display_host}: {e}");
+                Err(e) if is_bridged => {
+                    // Bridged transports (VLESS / Hysteria2) send Chromium UDP only over loopback
+                    // to their local bridge; a failed loopback probe definitively means this
+                    // bridge cannot carry UDP. Never probe direct host STUN here (it leaks host
+                    // traffic and falsely assumes a per-app VPN on censored networks).
+                    eprintln!("[launcher] UDP relay unavailable for bridged proxy {display_host}: {e}");
                     false
                 }
                 Err(e) => {
@@ -858,7 +858,7 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
         Some(_) => process::spawn_tied(cmd).await.context("start the ShardBrowser engine")?,
         None => (cmd.spawn().context("start the ShardBrowser engine")?, process::Tie::default()),
     };
-    let pid = Tracker::shared().track(profile_id.clone(), child, udd.clone(), exit, ext_ids, vless_lease);
+    let pid = Tracker::shared().track(profile_id.clone(), child, udd.clone(), exit, ext_ids, bridge_lease);
 
     if let Some(s) = &remote {
         s.spawned(tie, pid);
@@ -1009,7 +1009,7 @@ fn command_line(
     if let Some(p) = input.proxy.as_ref() {
         let server_arg = match ready.proxy_server_arg {
             Some(arg) => arg.to_string(),
-            None if matches!(p.kind, proxy::ProxyKind::Vless) => "socks5://127.0.0.1:0".to_string(),
+            None if p.is_bridged() => "socks5://127.0.0.1:0".to_string(),
             None => p.to_proxy_server_arg(),
         };
         args.push(format!("--proxy-server={server_arg}"));

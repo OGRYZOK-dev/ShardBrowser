@@ -6,8 +6,14 @@ import { useT } from "../../../shared/i18n";
 import type { FilterChip, FilterField } from "../../../shared/ui/filters";
 
 const STATES = ["working", "failed", "untested"] as const;
-const KINDS = ["socks5", "http", "https", "vless"] as const;
-const KIND_LABEL = { socks5: "SOCKS5", http: "HTTP", https: "HTTPS", vless: "VLESS" } as const;
+const KINDS = ["socks5", "http", "https", "vless", "hysteria2"] as const;
+const KIND_LABEL = {
+  socks5: "SOCKS5",
+  http: "HTTP",
+  https: "HTTPS",
+  vless: "VLESS",
+  hysteria2: "HYSTERIA2",
+} as const;
 
 /** The field and value words, called literally so the i18n check sees every key. */
 function words(t: (k: string) => string) {

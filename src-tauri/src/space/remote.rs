@@ -196,6 +196,7 @@ fn kind(raw: &str) -> Option<ProxyKind> {
         "http" => Some(ProxyKind::Http),
         "https" => Some(ProxyKind::Https),
         "vless" => Some(ProxyKind::Vless),
+        "hysteria2" => Some(ProxyKind::Hysteria2),
         _ => None,
     }
 }
@@ -220,6 +221,7 @@ pub fn proxy(row: &ProxyRow, login: Option<&str>) -> ProxyEntry {
         country: String::new(),
         notes: String::new(),
         vless: None,
+        hysteria2: None,
         subscription_id: None,
     });
     e.id = row.id.clone();
