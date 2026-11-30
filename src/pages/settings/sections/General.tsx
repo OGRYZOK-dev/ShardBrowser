@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Switch } from "@proxyshard/shardx-ui-kit";
-import { proxyList, type ProxyEntry } from "../../../entities/proxy";
+import { proxyLabel, proxyList, type ProxyEntry } from "../../../entities/proxy";
 import { useT, LANG_OPTIONS, type Lang } from "../../../shared/i18n";
 import { SelectField } from "../../../shared/ui/SelectField";
 import { SettingRow, SettingsGroup, type SettingsProps } from "../SettingRow";
@@ -81,7 +81,7 @@ function StoreProxyRow({ s, setS }: Pick<SettingsProps, "s" | "setS">) {
             options={[
               { value: "", label: t("settings.storeProxyNone") },
               ...(gone ? [{ value: chosen, label: t("settings.storeProxyGone") }] : []),
-              ...proxies.map((p) => ({ value: p.id, label: p.name.trim() || `${p.host}:${p.port}` })),
+              ...proxies.map((p) => ({ value: p.id, label: proxyLabel(p) })),
             ]}
           />
         </div>

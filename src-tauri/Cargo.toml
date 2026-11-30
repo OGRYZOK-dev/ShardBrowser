@@ -18,6 +18,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # On by default; `--no-default-features` builds a launcher with no automation
 # section at all, backend and UI both.
 default = ["automation"]
+# Production UI. A release build without this loads http://127.0.0.1:1420
+# and the window dies with ERR_CONNECTION_REFUSED. Not a default: `tauri dev`
+# must keep the dev server.
+custom-protocol = ["tauri/custom-protocol"]
 automation = ["dep:wasmtime", "dep:wreq", "dep:wreq-util", "dep:postgres", "dep:mysql", "dep:mongodb"]
 
 [dev-dependencies]

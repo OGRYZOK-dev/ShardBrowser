@@ -99,7 +99,7 @@ export function ProxyRow({ value, onChange, newLine = "", onNewLine }: {
             {newLine ? (
               <>
                 {pending?.country && <CountryFlag cc={pending.country} height={14} />}
-                <span className="min-w-0 truncate">{pending ? pending.name || `${pending.host}:${pending.port}` : newLine.split(":")[0]}</span>
+                <span className="min-w-0 truncate">{pending ? proxyLabel(pending) : newLine.split(":")[0]}</span>
                 {pending && <ProtocolPill kind={pending.kind} />}
                 <Badge size="small" color="primary" className="shrink-0">{t("profileForm.newProxy")}</Badge>
               </>
@@ -113,7 +113,7 @@ export function ProxyRow({ value, onChange, newLine = "", onNewLine }: {
             ) : proxy ? (
               <>
                 {proxy.country && <CountryFlag cc={proxy.country} height={14} />}
-                <span className="min-w-0 truncate">{proxy.name || `${proxy.host}:${proxy.port}`}</span>
+                <span className="min-w-0 truncate">{proxyLabel(proxy)}</span>
                 <ProtocolPill kind={proxy.kind} />
               </>
             ) : (

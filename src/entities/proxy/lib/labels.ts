@@ -1,7 +1,18 @@
 import type { ProxyEntry } from "../model/types";
 
+/// A country flag is two regional indicators. Windows draws that pair as
+/// "JP" or "KR". Subscription names open with one; the list already shows
+/// the country as its own flag, so the emoji is only noise.
+const LEADING_FLAGS = /^\s*(?:[\u{1F1E6}-\u{1F1FF}]{2}\uFE0F?(?:\s|[|\u00B7・•‧∙,，\-–—/\\])*)+/u;
+
+/// The name as a person should read it: leading flag emoji dropped.
+/// A name that was only a flag comes back empty.
+export function visibleProxyName(name: string): string {
+  return name.replace(LEADING_FLAGS, "").trim();
+}
+
 /// How a list names a proxy: its name, else its address.
-export const proxyLabel = (p: ProxyEntry): string => p.name || `${p.host}:${p.port}`;
+export const proxyLabel = (p: ProxyEntry): string => visibleProxyName(p.name) || `${p.host}:${p.port}`;
 
 /// The labels more than one proxy has (three called "standart resi"): those
 /// proxies need their address and country beside the name to be told apart.

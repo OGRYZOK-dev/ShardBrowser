@@ -6,7 +6,7 @@ import { stampMs } from "../../shared/lib/utils";
 import { pageStart, refocusIfLost, useFocusHandOff } from "../../shared/lib/focus";
 import { useNav } from "../../shared/model/navigation";
 import { useProfile } from "../../entities/profile";
-import { useProxy } from "../../entities/proxy";
+import { proxyLabel, useProxy } from "../../entities/proxy";
 import { ImportProfilesButton, NewProfileButton } from "../../features/manage-profiles";
 import { useOnboarding, useSetupSteps, type SetupStepId } from "../../features/onboarding";
 import { startProfileTour } from "../../features/tour";
@@ -27,7 +27,7 @@ export function SetupChecklist({ compact = false }: { compact?: boolean }) {
   const hint: Record<SetupStepId, string> = {
     proxy: t("setup.proxyHint"),
     profile: stepProxy
-      ? t("setup.profileHintProxy", { name: stepProxy.name || `${stepProxy.host}:${stepProxy.port}` })
+      ? t("setup.profileHintProxy", { name: proxyLabel(stepProxy) })
       : t("setup.profileHint"),
     start: t("setup.startHint"),
   };

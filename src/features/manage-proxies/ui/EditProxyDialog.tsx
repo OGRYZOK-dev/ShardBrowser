@@ -19,12 +19,14 @@ import {
   normalizeVlessConfig,
   parseHysteria2Uri,
   parseVlessUri,
+  proxyLabel,
   proxyRotationGet,
   proxyRotationSet,
   sameHysteria2Config,
   sameVlessConfig,
   useProxy,
   useRotation,
+  visibleProxyName,
   VLESS_FINGERPRINTS,
   VLESS_FLOWS,
   VLESS_NETWORKS,
@@ -103,7 +105,7 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
   const gone = !stored;
   useEffect(() => {
     if (!open || !gone || busy.current) return;
-    const who = { name: opened ? opened.name || `${opened.host}:${opened.port}` : "" };
+    const who = { name: opened ? proxyLabel(opened) : "" };
     toast.err(dirty ? t("editProxy.gone", who) : t("editProxy.goneClean", who));
     onClose();
   }, [open, gone, dirty, opened, onClose, t]);
@@ -131,7 +133,7 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
   const hy2PasteOk = draft?.kind !== "hysteria2" || (!hy2PasteBad && (!hy2Paste.trim() || !!parseHysteria2Uri(hy2Paste.trim())));
   const saving = status === "saving";
   const canSave = !!draft && hostOk && uuidOk && realityOk && !httpRemoved && insecurePinOk && extraOk && vlessPasteOk && !hy2Error && hy2PasteOk && !portBad && linkOk && dirty && !saving;
-  const name = opened ? opened.name || `${opened.host}:${opened.port}` : "";
+  const name = opened ? proxyLabel(opened) : "";
 
   const patch = (changes: Partial<ProxyEntry>) => {
     setDraft((d) => d && { ...d, ...changes });
@@ -254,7 +256,7 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
     }
     busy.current = false;
     if (!ok) { setStatus("error"); return false; }
-    toast.saved(t("editProxy.saved", { name: entry.name || `${entry.host}:${entry.port}` }));
+    toast.saved(t("editProxy.saved", { name: proxyLabel(entry) }));
     onClose();
     return true;
   };
@@ -322,7 +324,7 @@ function EditProxyBody({ id, open, onClose }: { id: string; open: boolean; onClo
             inputSize="xsmall"
             wrapperClassName="gap-[6px]"
             placeholder={`${draft.host}:${draft.port}`}
-            value={draft.name}
+            value={visibleProxyName(draft.name)}
             onChange={(e) => patch({ name: e.target.value })}
           />
           <div className="grid grid-cols-2 gap-stack-md">

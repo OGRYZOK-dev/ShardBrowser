@@ -8,7 +8,7 @@ import { explainError } from "../../shared/lib/errors";
 import { fmtTs } from "../../shared/lib/utils";
 import { focusProxyRow } from "../../shared/lib/focusRow";
 import { useT } from "../../shared/i18n";
-import { proxyChangeIp, proxyHistory, proxyLastTest, proxyStatus, useProxy, useRotation, type ProxyEntry, type ProxyTestSnapshot } from "../../entities/proxy";
+import { proxyChangeIp, proxyHistory, proxyLabel, proxyLastTest, proxyStatus, useProxy, useRotation, type ProxyEntry, type ProxyTestSnapshot } from "../../entities/proxy";
 import { toast } from "../../shared/model/toast";
 import { useProfileUi } from "../../entities/profile";
 import { onProxy, teamRefusal, useRightsChange } from "../../entities/space";
@@ -40,7 +40,7 @@ export function ProxyPeek() {
   const presence = usePresence(open?.id ?? null, { maxExitMs: 250 });
   const p = useLatched(open);
   if (!presence.mounted || !p) return null;
-  const name = p.name || `${p.host}:${p.port}`;
+  const name = proxyLabel(p);
   const close = () => {
     // From inside Peek (its Close), the keyboard goes back to the row: the
     // panel is inert while it leaves.
